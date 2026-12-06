@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>Roket Ralli · Kumanda</title>
+  </head>
+  <body>
+    <div id="pad" class="pad">
+      <div class="left">
+        <div class="steer">
+          <button data-k="l" aria-label="Sol"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" /></svg></button>
+          <button data-k="r" aria-label="Sağ"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8" /></svg></button>
+        </div>
+        <button data-k="b" class="brake">FREN</button>
+      </div>
+      <div class="right">
+        <button data-s="rocket" class="skill rocket"><span class="cd"></span><span class="lbl">ROKET</span></button>
+        <button data-s="shield" class="skill shield"><span class="cd"></span><span class="lbl">KALKAN</span></button>
+      </div>
+      <div class="hud" id="hud">Hazırlan…</div>
+    </div>
+    <script type="module" src="/src/controller.ts"></script>
+  </body>
+</html>

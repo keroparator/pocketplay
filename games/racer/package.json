@@ -1,0 +1,7 @@
+{
+  "name": "@pocketplay/game-racer",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "vite build", "watch": "vite build --watch" },
+  "devDependencies": { "vite": "^7.1.0" }
+}

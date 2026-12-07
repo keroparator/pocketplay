@@ -1,0 +1,77 @@
+/* PocketPlay tasarım token'ları. Tek kaynak: renk, yazı, boşluk, köşe, hareket.
+   Kurallar: docs/design.md. Yeni renk/ölçü burada tanımlanmadan kullanılmaz. */
+:root {
+  /* Renk — koyu zemin, tek vurgu (mercan) */
+  --bg: #121214;
+  --surface: #1c1c20;
+  --raised: #26262c;
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.16);
+  --text: #f4f4f5;
+  --muted: #a1a1aa;
+  --faint: #6b6b74;
+  --accent: #ff5a36;
+  --accent-hover: #ff7354;
+  --accent-ink: #1a0b06; /* vurgu zemini üstündeki yazı */
+  --accent-soft: rgb(255 90 54 / 0.14);
+  --ok: #3ddc84;
+  --warn: #ffb020;
+  --danger: #ff4d4f;
+  --admin: #ffc933; /* yönetici tacı */
+  --qr-ink: #121214;
+  --qr-paper: #ffffff;
+
+  /* Parlama: gradyan/ışık yalnız seçili ve vurgulu öğede */
+  --glow: 0 0 0 3px var(--accent), 0 0 36px rgb(255 90 54 / 0.45);
+  --glow-soft: 0 0 24px rgb(255 90 54 / 0.3);
+  --shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+
+  /* Yazı — Lexend (okunurluk için tasarlanmış, Türkçe destekli) */
+  --font: 'Lexend', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --w-regular: 400;
+  --w-medium: 500;
+  --w-bold: 700;
+  --w-black: 800;
+  /* Ölçek (rem). Ana ekranda kök boyut ekran genişliğine göre büyür (TV okunurluğu). */
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.875rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.25rem;
+  --fs-xl: 1.75rem;
+  --fs-2xl: 2.5rem;
+  --fs-3xl: 3.5rem;
+  --fs-code: 4.5rem; /* oda PIN'i */
+
+  /* Boşluk — 4'ün katları */
+  --s1: 0.25rem;
+  --s2: 0.5rem;
+  --s3: 0.75rem;
+  --s4: 1rem;
+  --s5: 1.5rem;
+  --s6: 2rem;
+  --s7: 3rem;
+  --s8: 4rem;
+
+  /* Köşe */
+  --r-sm: 6px;
+  --r-md: 12px;
+  --r-lg: 20px;
+  --r-pill: 999px;
+
+  /* Hareket */
+  --t-fast: 120ms;
+  --t-med: 200ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  color-scheme: dark;
+  font-family: var(--font);
+  color: var(--text);
+  background: var(--bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-fast: 0ms;
+    --t-med: 0ms;
+  }
+}

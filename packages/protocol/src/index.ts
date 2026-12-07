@@ -4,11 +4,23 @@
 export const MAX_PLAYERS = 8;
 
 export const PLAYER_COLORS = [
-  '#ff5a5f', '#3fa7ff', '#ffd23f', '#3ddc97',
-  '#b388ff', '#ff9f43', '#ff6ec7', '#9be15d',
+  // Vurgu rengiyle (mercan #ff5a36) karışmayacak şekilde seçildi.
+  '#4cc9f0', '#ffd23f', '#3ddc97', '#b388ff',
+  '#f25c78', '#5b8cff', '#ff9ecd', '#9be15d',
 ];
 
-export type Phase = 'lobby' | 'menu' | 'game';
+export type Phase = 'lobby' | 'menu' | 'game' | 'test';
+
+/** Oda kodu: 4 haneli rakam (PIN). */
+export const CODE_RE = /^\d{4}$/;
+
+/** Bağlantıyı canlı tutma: ham metin, sunucu otomatik 'pong' döner (DO uyanmaz). */
+export const KEEPALIVE_PING = 'ping';
+export const KEEPALIVE_PONG = 'pong';
+export const KEEPALIVE_MS = 25_000;
+
+/** İsim karşılaştırması (aynı isim kontrolü). */
+export const nameKey = (s: string) => s.trim().toLocaleLowerCase('tr').replace(/\s+/g, ' ');
 
 /** Bağlantının o an kullandığı yol. */
 export type LinkKind = 'connecting' | 'p2p' | 'relay';
@@ -30,6 +42,10 @@ export interface GameEntry {
   tagline: string;
   accent: string;
   available: boolean;
+  /** 'tool' platformun kendi aracıdır (ör. bağlantı testi), iframe açmaz. */
+  kind?: 'game' | 'tool';
+  /** Ör. "2–8 oyuncu" */
+  players?: string;
   screenUrl?: string;
   controllerUrl?: string;
 }
@@ -44,13 +60,17 @@ export type HostMsg =
       you: string;
       code: string;
       players: PlayerInfo[];
-      menu?: { selected: number; games: Pick<GameEntry, 'id' | 'title' | 'available'>[] };
+      menu?: { selected: number; games: Pick<GameEntry, 'id' | 'title' | 'available' | 'kind'>[] };
       game?: { id: string; title: string; controllerUrl: string };
       starting?: boolean;
     }
   | { t: 'notice'; text: string }
   | { t: 'g'; d: unknown }
-  | { t: 'pi'; ts: number };
+  | { t: 'pi'; ts: number }
+  /** Test modu: bu kumandanın ana ekranda ölçülen gecikmesi. */
+  | { t: 'rtt'; ms: number; link: LinkKind }
+  /** Titreşim deseni (ms listesi, navigator.vibrate biçimi). */
+  | { t: 'buzz'; p: number[] };
 
 /** Kumanda → host */
 export type CtrlMsg =
@@ -58,7 +78,26 @@ export type CtrlMsg =
   | { t: 'nav'; k: NavKey }
   | { t: 'g'; d: unknown }
   | { t: 'gi'; d: unknown }
-  | { t: 'po'; ts: number };
+  | { t: 'po'; ts: number }
+  /** Yönetici: oyuncuyu odadan çıkar. */
+  | { t: 'kick'; pid: string }
+  /** Kumanda P2P'yi yeniden kurmak istiyor (arka plandan dönüş vb.). */
+  | { t: 'relink' }
+  /** Test modu: dokunma (0..1 normalize) — hızlı kanal. */
+  | { t: 'tap'; x: number; y: number }
+  /** Test modu (yönetici): herkesi titret. */
+  | { t: 'buzzall' }
+  /** Test modu: cihaz bilgisi. */
+  | { t: 'dev'; info: DeviceInfo };
+
+export interface DeviceInfo {
+  w: number;
+  h: number;
+  dpr: number;
+  ua: string;
+  vibrate: boolean;
+  touch: boolean;
+}
 
 /** WebRTC eşleştirme verisi (offer/answer/ICE). */
 export interface SigData {

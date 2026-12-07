@@ -2,7 +2,7 @@
 // P2P kurulana kadar ve kurulamazsa her şey eşleştirme sunucusu üzerinden aktarılır.
 // TURN eklemek için ICE listesine bir sunucu eklemek yeterli.
 
-import type { CtrlMsg, HostMsg, LinkKind, SigData } from '@pocketplay/protocol';
+import { KEEPALIVE_MS, KEEPALIVE_PING, type CtrlMsg, type HostMsg, type LinkKind, type SigData } from '@pocketplay/protocol';
 
 export const ICE_SERVERS: RTCIceServer[] = [
   { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
@@ -130,58 +130,167 @@ export class Link {
 
 // ---------------------------------------------------------------- Host
 
+export type HostStatus = 'connecting' | 'open' | 'reconnecting';
+
+export interface RoomInfo {
+  code: string;
+  key: string;
+}
+
 export interface HostHandlers {
-  room(code: string): void;
+  /** Oda hazır. resumed=true ise kopma sonrası aynı odaya dönüldü. */
+  room(code: string, key: string, resumed: boolean): void;
   join(pid: string, name: string): void;
   leave(pid: string): void;
   msg(pid: string, m: CtrlMsg): void;
   link(pid: string, k: LinkKind): void;
   rtt(pid: string, ms: number): void;
-  closed(): void;
+  /** Sunucu bağlantısının durumu (koparsa kendi kendine yeniden bağlanır). */
+  status(s: HostStatus): void;
+  /** Oda geri alınamadı (süre doldu); sayfa yeni oda açmalı. */
+  lost(): void;
 }
 
+/**
+ * Ana ekran ağı. Sunucu bağlantısı koparsa aynı odaya (kod + anahtar) geri bağlanır;
+ * P2P kanalları bu sırada çalışmaya devam eder.
+ */
 export class HostNet {
-  private ws!: WebSocket;
+  private ws?: WebSocket;
   private links = new Map<string, Link>();
+  private names = new Map<string, string>();
   private rtts = new Map<string, number>();
+  private room: RoomInfo | null;
+  private retries = 0;
+  private pingTimer: ReturnType<typeof setInterval>;
+  private dead = false;
 
-  constructor(private h: HostHandlers) {
-    this.ws = new WebSocket(wsUrl('/ws/host'));
-    this.ws.onmessage = (e) => {
+  constructor(
+    private h: HostHandlers,
+    resume: RoomInfo | null = null,
+  ) {
+    this.room = resume;
+    this.connect();
+    this.pingTimer = setInterval(() => this.ping(), 1000);
+    setInterval(() => {
+      if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(KEEPALIVE_PING);
+    }, KEEPALIVE_MS);
+    if (typeof document !== 'undefined')
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && this.ws?.readyState === WebSocket.CLOSED) this.reconnectNow();
+      });
+  }
+
+  get code() {
+    return this.room?.code ?? '';
+  }
+
+  /** Ping sıklığı (test modunda daha sık). */
+  setPingInterval(ms: number) {
+    clearInterval(this.pingTimer);
+    this.pingTimer = setInterval(() => this.ping(), ms);
+  }
+
+  private connect() {
+    if (this.dead) return;
+    this.h.status(this.retries ? 'reconnecting' : 'connecting');
+    const q = this.room ? `?${new URLSearchParams({ code: this.room.code, key: this.room.key })}` : '';
+    const ws = new WebSocket(wsUrl(`/ws/host${q}`));
+    this.ws = ws;
+    ws.onmessage = (e) => {
+      if (ws !== this.ws) return;
+      let m: any;
       try {
-        this.onSignal(JSON.parse(e.data as string));
+        m = JSON.parse(e.data as string);
       } catch {
-        /* yoksay */
+        return; // 'pong'
       }
+      this.onSignal(m);
     };
-    this.ws.onclose = () => this.h.closed();
-    setInterval(() => this.ping(), 1000);
+    ws.onclose = () => {
+      if (ws !== this.ws || this.dead) return;
+      this.retries++;
+      this.h.status('reconnecting');
+      setTimeout(() => {
+        if (ws === this.ws) this.connect();
+      }, Math.min(400 * this.retries, 3000));
+    };
+  }
+
+  private reconnectNow() {
+    this.retries = Math.max(1, this.retries);
+    this.connect();
   }
 
   private onSignal(m: any) {
     if (m.ev === 'room') {
-      this.h.room(m.code);
+      this.retries = 0;
+      this.room = { code: m.code, key: m.key };
+      this.h.status('open');
+      this.h.room(m.code, m.key, !!m.resumed);
+      if (m.resumed) {
+        // Sunucunun bildiği kumandalarla eşitle: kopukken gidenler ayrılır, gelenler katılır.
+        const live = new Map<string, string>((m.pids ?? []).map((x: any) => [x.pid, x.name]));
+        for (const pid of [...this.links.keys()]) if (!live.has(pid)) this.drop(pid);
+        for (const [pid, name] of live) {
+          if (!this.links.has(pid)) this.add(pid, name);
+          else if (this.links.get(pid)!.kind !== 'p2p') this.relink(pid);
+        }
+      }
+    } else if (m.ev === 'noroom') {
+      // Oda süresi dolmuş: yenisini açtır.
+      this.dead = true;
+      this.h.lost();
     } else if (m.ev === 'join') {
-      const pid: string = m.pid;
-      this.links.get(pid)?.close();
-      const link = new Link({
-        initiator: true,
-        sig: (d) => this.raw({ to: pid, sig: d }),
-        relay: (x) => this.raw({ to: pid, m: x }),
-        msg: (x) => this.onMsg(pid, x as CtrlMsg),
-        kind: (k) => this.h.link(pid, k),
-      });
-      this.links.set(pid, link);
-      this.h.join(pid, m.name);
+      this.add(m.pid, m.name);
     } else if (m.ev === 'leave') {
-      this.links.get(m.pid)?.close();
-      this.links.delete(m.pid);
-      this.rtts.delete(m.pid);
-      this.h.leave(m.pid);
+      this.drop(m.pid);
     } else if (m.from) {
       if (m.sig) void this.links.get(m.from)?.handle(m.sig);
       if (m.m) this.onMsg(m.from, m.m);
     }
+  }
+
+  private newLink(pid: string) {
+    this.links.get(pid)?.close();
+    const link = new Link({
+      initiator: true,
+      sig: (d) => this.raw({ to: pid, sig: d }),
+      relay: (x) => this.raw({ to: pid, m: x }),
+      msg: (x) => this.onMsg(pid, x as CtrlMsg),
+      kind: (k) => this.h.link(pid, k),
+    });
+    this.links.set(pid, link);
+  }
+
+  private add(pid: string, name: string) {
+    this.newLink(pid);
+    this.names.set(pid, name);
+    this.h.join(pid, name);
+  }
+
+  private drop(pid: string) {
+    this.links.get(pid)?.close();
+    this.links.delete(pid);
+    this.rtts.delete(pid);
+    this.names.delete(pid);
+    this.h.leave(pid);
+  }
+
+  /** P2P'yi baştan kur (kumanda arka plandan dönünce vb.). */
+  relink(pid: string) {
+    if (!this.links.has(pid)) return;
+    this.newLink(pid);
+    this.h.link(pid, 'connecting');
+  }
+
+  /** Oyuncuyu odadan çıkar. leave olayı gelmez; çağıran oyuncuyu kendisi siler. */
+  kick(pid: string) {
+    this.raw({ kick: pid });
+    this.links.get(pid)?.close();
+    this.links.delete(pid);
+    this.rtts.delete(pid);
+    this.names.delete(pid);
   }
 
   private onMsg(pid: string, m: CtrlMsg) {
@@ -193,7 +302,21 @@ export class HostNet {
       this.h.rtt(pid, Math.round(v));
       return;
     }
+    if (m.t === 'relink') {
+      this.relink(pid);
+      return;
+    }
     this.h.msg(pid, m);
+  }
+
+  /** Son ölçülen ham olmayan (yumuşatılmış) gecikme. */
+  rttOf(pid: string): number | null {
+    const v = this.rtts.get(pid);
+    return v == null ? null : Math.round(v);
+  }
+
+  linkOf(pid: string): LinkKind {
+    return this.links.get(pid)?.kind ?? 'connecting';
   }
 
   send(pid: string, m: HostMsg, fast = false) {
@@ -201,7 +324,7 @@ export class HostNet {
   }
 
   private raw(o: unknown) {
-    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(o));
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(o));
   }
 
   private ping() {
@@ -212,7 +335,16 @@ export class HostNet {
 
 // ---------------------------------------------------------------- Kumanda
 
-export type ControllerStatus = 'connecting' | 'open' | 'reconnecting' | 'noroom' | 'closed';
+export type ControllerStatus =
+  | 'connecting'
+  | 'open'
+  | 'reconnecting'
+  /** Ana ekran koptu, geri dönmesi bekleniyor (oda açık). */
+  | 'hostaway'
+  | 'noroom'
+  | 'closed'
+  | 'kicked'
+  | 'nametaken';
 
 export interface ControllerHandlers {
   msg(m: HostMsg): void;
@@ -220,8 +352,23 @@ export interface ControllerHandlers {
   status(s: ControllerStatus): void;
 }
 
+/** Katılmadan önce oda/isim kontrolü. Ağ hatasında ok=true döner (asıl kontrol bağlanırken). */
+export async function checkRoom(code: string, name = '', pid = ''): Promise<{ ok: boolean; nameTaken: boolean }> {
+  try {
+    const q = new URLSearchParams({ name, pid });
+    const res = await fetch(`/api/room/${encodeURIComponent(code)}?${q}`, { cache: 'no-store' });
+    if (!res.ok) return { ok: true, nameTaken: false };
+    return (await res.json()) as { ok: boolean; nameTaken: boolean };
+  } catch {
+    return { ok: true, nameTaken: false };
+  }
+}
+
+const FINAL: ControllerStatus[] = ['noroom', 'closed', 'kicked', 'nametaken'];
+
 export class ControllerNet {
   kind: LinkKind = 'connecting';
+  status: ControllerStatus = 'connecting';
   private ws?: WebSocket;
   private link?: Link;
   private dead = false;
@@ -230,6 +377,10 @@ export class ControllerNet {
   private fastTimer: ReturnType<typeof setTimeout> | null = null;
   private lastFast = 0;
   private p2pOk = typeof RTCPeerConnection !== 'undefined';
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private onVis = () => {
+    if (document.visibilityState === 'visible') this.resume();
+  };
 
   constructor(
     private code: string,
@@ -238,27 +389,44 @@ export class ControllerNet {
     private h: ControllerHandlers,
   ) {
     this.connect();
+    setInterval(() => {
+      if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(KEEPALIVE_PING);
+    }, KEEPALIVE_MS);
+    document.addEventListener('visibilitychange', this.onVis);
+    window.addEventListener('online', this.onVis);
+    window.addEventListener('pageshow', this.onVis);
+  }
+
+  private setStatus(s: ControllerStatus) {
+    this.status = s;
+    this.h.status(s);
   }
 
   private connect() {
-    this.h.status(this.retries ? 'reconnecting' : 'connecting');
+    if (this.dead) return;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.setStatus(this.retries ? 'reconnecting' : 'connecting');
     const q = new URLSearchParams({ pid: this.pid, name: this.name });
     const ws = new WebSocket(wsUrl(`/ws/c/${this.code}?${q}`));
     this.ws = ws;
     ws.onopen = () => {
+      if (ws !== this.ws) return;
       this.retries = 0;
-      this.h.status('open');
+      this.setStatus('open');
     };
     ws.onmessage = (e) => {
+      if (ws !== this.ws) return;
       let m: any;
       try {
         m = JSON.parse(e.data as string);
       } catch {
-        return;
+        return; // 'pong'
       }
-      if (m.ev === 'noroom' || m.ev === 'closed') {
-        this.dead = true;
-        this.h.status(m.ev);
+      if (m.ev) {
+        if (m.ev === 'hostaway') this.setStatus('hostaway');
+        else if (m.ev === 'hostback') this.setStatus('open');
+        else if (FINAL.includes(m.ev)) this.finish(m.ev);
         return;
       }
       if (m.sig && this.p2pOk) {
@@ -276,12 +444,53 @@ export class ControllerNet {
     ws.onclose = () => {
       if (this.dead || ws !== this.ws) return;
       this.retries++;
-      if (this.retries > 30) {
-        this.h.status('closed');
+      if (this.retries > 40) {
+        // Uzun süre bağlanamadı; sayfa görünür olunca resume() yeniden dener.
+        this.setStatus('closed');
         return;
       }
-      setTimeout(() => this.connect(), Math.min(500 * this.retries, 4000));
+      this.setStatus('reconnecting');
+      this.retryTimer = setTimeout(() => this.connect(), Math.min(500 * this.retries, 4000));
     };
+  }
+
+  private finish(s: ControllerStatus) {
+    this.dead = true;
+    this.link?.close();
+    this.link = undefined;
+    try {
+      this.ws?.close();
+    } catch {
+      /* yoksay */
+    }
+    this.setStatus(s);
+  }
+
+  /**
+   * Telefon arka plandan / ağ kesintisinden dönünce çağrılır (kendisi de dinler):
+   * sunucu bağlantısı kapalıysa hemen yeniden bağlanır, P2P düşmüşse yeniden kurdurur.
+   */
+  resume() {
+    if (this.dead) return;
+    const ws = this.ws;
+    if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+      this.retries = Math.max(1, Math.min(this.retries, 1));
+      this.connect();
+      return;
+    }
+    if (ws.readyState === WebSocket.OPEN && this.p2pOk && this.kind === 'relay') this.raw({ m: { t: 'relink' } satisfies CtrlMsg });
+  }
+
+  /** Bağlantıyı kalıcı kapat (sayfadan ayrılma). */
+  close() {
+    this.dead = true;
+    document.removeEventListener('visibilitychange', this.onVis);
+    this.link?.close();
+    try {
+      this.ws?.close();
+    } catch {
+      /* yoksay */
+    }
   }
 
   private newLink() {

@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+import preact from '@preact/preset-vite';
 import { networkInterfaces } from 'node:os';
 import { resolve } from 'node:path';
 
@@ -12,15 +13,30 @@ function lanIp(): string {
   return 'localhost';
 }
 
+// Her derlemenin kimliği. version.json ile karşılaştırılır (bkz. src/version.ts).
+const BUILD_ID = Date.now().toString(36);
+
+function versionFile(): Plugin {
+  return {
+    name: 'pp-version',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: BUILD_ID }) });
+    },
+  };
+}
+
 export default defineConfig(({ command }) => ({
+  plugins: [preact(), versionFile()],
   define: {
     __DEV_LAN_ORIGIN__: JSON.stringify(command === 'serve' ? `http://${lanIp()}:5173` : ''),
+    __BUILD__: JSON.stringify(command === 'serve' ? 'dev' : BUILD_ID),
   },
   server: {
     host: true,
     port: 5173,
     strictPort: true,
-    proxy: { '/ws': { target: 'http://127.0.0.1:8787', ws: true } },
+    proxy: { '/ws': { target: 'http://127.0.0.1:8787', ws: true }, '/api': { target: 'http://127.0.0.1:8787' } },
   },
   build: {
     rollupOptions: {

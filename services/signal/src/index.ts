@@ -1,7 +1,12 @@
 // Eşleştirme + aktarım sunucusu. Her oda bir Durable Object.
-// - Host: /ws/host  → yeni oda kodu alır.
-// - Kumanda: /ws/c/KOD?pid=..&name=..
+// - Host (yeni oda):   /ws/host                → 4 haneli PIN + gizli anahtar alır.
+// - Host (geri dönüş): /ws/host?code=1234&key=… → aynı odaya yeniden bağlanır.
+// - Kumanda:           /ws/c/1234?pid=..&name=..
+// - Kontrol:           /api/room/1234?name=..&pid=..  → { ok, nameTaken }
 // Mesajlar: WebRTC sinyali (sig) ve P2P yokken oyun/platform mesajları (m) aynen iletilir.
+// Host koparsa oda HOST_GRACE_MS boyunca açık kalır; kumandalar bağlı bekler.
+// Bağlantıyı canlı tutmak için istemciler 'ping' yollar, DO uyanmadan 'pong' döner
+// (Cloudflare boşta duran WebSocket'i ~100 sn'de kesiyordu).
 // Statik dosyalar (platform + oyunlar) aynı Worker'dan servis edilir.
 
 import { DurableObject } from 'cloudflare:workers';
@@ -11,9 +16,20 @@ export interface Env {
   ASSETS?: Fetcher;
 }
 
-const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ';
-const randomCode = () =>
-  Array.from({ length: 4 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
+const HOST_GRACE_MS = 60_000;
+const CODE = /^\d{4}$/;
+
+const randomCode = () => String(Math.floor(Math.random() * 10_000)).padStart(4, '0');
+const randomKey = () => crypto.randomUUID().replace(/-/g, '');
+const nameKey = (s: string) => s.trim().toLocaleLowerCase('tr').replace(/\s+/g, ' ');
+
+const roomStub = (env: Env, code: string) => env.ROOM.get(env.ROOM.idFromName(code));
+
+const json = (o: unknown, status = 200) =>
+  new Response(JSON.stringify(o), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+  });
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
@@ -21,27 +37,50 @@ export default {
 
     if (url.pathname === '/ws/host') {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket bekleniyor', { status: 426 });
-      for (let i = 0; i < 8; i++) {
+      const resumeCode = url.searchParams.get('code') ?? '';
+      if (CODE.test(resumeCode) && url.searchParams.get('key')) {
+        const u = new URL(req.url);
+        u.searchParams.set('role', 'host');
+        return roomStub(env, resumeCode).fetch(new Request(u, req));
+      }
+      for (let i = 0; i < 12; i++) {
         const code = randomCode();
         const u = new URL(req.url);
         u.searchParams.set('role', 'host');
         u.searchParams.set('code', code);
-        const res = await env.ROOM.get(env.ROOM.idFromName(code)).fetch(new Request(u, req));
+        u.searchParams.delete('key');
+        const res = await roomStub(env, code).fetch(new Request(u, req));
         if (res.status === 101) return res;
       }
       return new Response('oda açılamadı', { status: 503 });
     }
 
-    const m = url.pathname.match(/^\/ws\/c\/([A-Z]{4})$/);
-    if (m) {
+    const c = url.pathname.match(/^\/ws\/c\/(\d{4})$/);
+    if (c) {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('websocket bekleniyor', { status: 426 });
       const u = new URL(req.url);
       u.searchParams.set('role', 'c');
-      return env.ROOM.get(env.ROOM.idFromName(m[1])).fetch(new Request(u, req));
+      return roomStub(env, c[1]).fetch(new Request(u, req));
     }
+
+    const chk = url.pathname.match(/^\/api\/room\/(\d{4})$/);
+    if (chk) {
+      const u = new URL(req.url);
+      u.searchParams.set('role', 'check');
+      return roomStub(env, chk[1]).fetch(new Request(u));
+    }
+    if (url.pathname.startsWith('/api/room/')) return json({ ok: false, nameTaken: false });
 
     if (env.ASSETS) {
       if (url.pathname === '/') return env.ASSETS.fetch(new Request(new URL('/index.html', url), req));
+      if (url.pathname === '/play' || url.pathname === '/play/')
+        return env.ASSETS.fetch(new Request(new URL('/play.html', url), req));
+      if (url.pathname === '/version.json') {
+        const res = await env.ASSETS.fetch(req);
+        const out = new Response(res.body, res);
+        out.headers.set('cache-control', 'no-store');
+        return out;
+      }
       return env.ASSETS.fetch(req);
     }
     return new Response('bulunamadı', { status: 404 });
@@ -59,30 +98,109 @@ const clean = (s: string | null, max: number) =>
   (s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
 
 export class Room extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  /** Şu an geçerli host bağlantısı (yerine yenisi gelenler hariç). */
+  private host(): WebSocket | undefined {
+    return this.ctx
+      .getWebSockets('host')
+      .find((ws) => !(ws.deserializeAttachment() as Attachment).replaced);
+  }
+
+  /** Yaşayan (yerine yenisi gelmemiş) kumanda bağlantıları. */
+  private live(): { ws: WebSocket; a: Attachment }[] {
+    return this.ctx
+      .getWebSockets('c')
+      .map((ws) => ({ ws, a: ws.deserializeAttachment() as Attachment }))
+      .filter(({ a }) => !a.replaced && a.pid);
+  }
+
+  private nameTaken(name: string, pid: string): boolean {
+    const k = nameKey(name);
+    return this.live().some(({ a }) => a.pid !== pid && nameKey(a.name ?? '') === k);
+  }
+
+  private reject(server: WebSocket, client: WebSocket, ev: string, code: number) {
+    this.ctx.acceptWebSocket(server, ['dead']);
+    server.serializeAttachment({ role: 'c', replaced: true } satisfies Attachment);
+    server.send(JSON.stringify({ ev }));
+    server.close(code, ev);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  private trySend(ws: WebSocket, s: string) {
+    try {
+      ws.send(s);
+    } catch {
+      /* kapanıyor */
+    }
+  }
+
   async fetch(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const role = url.searchParams.get('role');
+    const key = (await this.ctx.storage.get<string>('key')) ?? null;
+
+    if (role === 'check') {
+      const name = clean(url.searchParams.get('name'), 16);
+      const pid = clean(url.searchParams.get('pid'), 40);
+      return json({ ok: !!key, nameTaken: !!key && !!name && this.nameTaken(name, pid) });
+    }
+
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
 
     if (role === 'host') {
-      if (this.ctx.getWebSockets('host').length) return new Response('dolu', { status: 409 });
+      const code = url.searchParams.get('code') ?? '';
+      const resumeKey = url.searchParams.get('key');
+      if (resumeKey) {
+        if (!key || resumeKey !== key) {
+          this.ctx.acceptWebSocket(server, ['dead']);
+          server.serializeAttachment({ role: 'host', replaced: true } satisfies Attachment);
+          server.send('{"ev":"noroom"}');
+          server.close(4004, 'noroom');
+          return new Response(null, { status: 101, webSocket: client });
+        }
+        // Anahtar sahipliği kanıtlar: varsa eski (kopuk sanılan) host bağlantısını devral.
+        for (const old of this.ctx.getWebSockets('host')) {
+          old.serializeAttachment({ role: 'host', replaced: true } satisfies Attachment);
+          try {
+            old.close(4000, 'replaced');
+          } catch {
+            /* yoksay */
+          }
+        }
+        await this.ctx.storage.deleteAlarm();
+        this.ctx.acceptWebSocket(server, ['host']);
+        server.serializeAttachment({ role: 'host' } satisfies Attachment);
+        const pids = this.live().map(({ a }) => ({ pid: a.pid!, name: a.name ?? 'Oyuncu' }));
+        server.send(JSON.stringify({ ev: 'room', code, key, resumed: true, pids }));
+        for (const { ws } of this.live()) this.trySend(ws, '{"ev":"hostback"}');
+        return new Response(null, { status: 101, webSocket: client });
+      }
+      // Yeni oda: kod boş olmalı. Host'u ve bekleyen alarmı olmayan anahtar sahipsiz kalmıştır.
+      if (this.host()) return new Response('dolu', { status: 409 });
+      if (key) {
+        if ((await this.ctx.storage.getAlarm()) != null) return new Response('dolu', { status: 409 });
+        await this.ctx.storage.deleteAll();
+      }
+      const newKey = randomKey();
+      await this.ctx.storage.put('key', newKey);
       this.ctx.acceptWebSocket(server, ['host']);
       server.serializeAttachment({ role: 'host' } satisfies Attachment);
-      server.send(JSON.stringify({ ev: 'room', code: url.searchParams.get('code') }));
+      server.send(JSON.stringify({ ev: 'room', code, key: newKey, resumed: false, pids: [] }));
       return new Response(null, { status: 101, webSocket: client });
     }
 
     const pid = clean(url.searchParams.get('pid'), 40);
     const name = clean(url.searchParams.get('name'), 16) || 'Oyuncu';
-    const host = this.ctx.getWebSockets('host')[0];
+    if (!key || !pid) return this.reject(server, client, 'noroom', 4004);
+    if (this.nameTaken(name, pid)) return this.reject(server, client, 'nametaken', 4009);
+
     this.ctx.acceptWebSocket(server, ['c', `c:${pid}`]);
-    if (!host || !pid) {
-      server.serializeAttachment({ role: 'c', replaced: true } satisfies Attachment);
-      server.send(JSON.stringify({ ev: 'noroom' }));
-      server.close(4004, 'noroom');
-      return new Response(null, { status: 101, webSocket: client });
-    }
     // Aynı oyuncu yeniden bağlanıyorsa eski bağlantıyı kapat.
     for (const old of this.ctx.getWebSockets(`c:${pid}`)) {
       if (old === server) continue;
@@ -94,18 +212,33 @@ export class Room extends DurableObject<Env> {
       }
     }
     server.serializeAttachment({ role: 'c', pid, name } satisfies Attachment);
-    host.send(JSON.stringify({ ev: 'join', pid, name }));
+    const host = this.host();
+    if (host) this.trySend(host, JSON.stringify({ ev: 'join', pid, name }));
+    else server.send('{"ev":"hostaway"}');
     return new Response(null, { status: 101, webSocket: client });
   }
 
   async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer) {
     if (typeof data !== 'string' || data[0] !== '{') return;
     const a = ws.deserializeAttachment() as Attachment;
+    if (a.replaced) return;
     if (a.role === 'host') {
-      let msg: { to?: string };
+      let msg: { to?: string; kick?: string };
       try {
         msg = JSON.parse(data);
       } catch {
+        return;
+      }
+      if (typeof msg.kick === 'string') {
+        for (const t of this.ctx.getWebSockets(`c:${msg.kick}`)) {
+          t.serializeAttachment({ ...(t.deserializeAttachment() as Attachment), replaced: true });
+          this.trySend(t, '{"ev":"kicked"}');
+          try {
+            t.close(4003, 'kicked');
+          } catch {
+            /* yoksay */
+          }
+        }
         return;
       }
       const to = msg.to;
@@ -114,21 +247,17 @@ export class Room extends DurableObject<Env> {
       const targets = to === '*' ? this.ctx.getWebSockets('c') : this.ctx.getWebSockets(`c:${to}`);
       for (const t of targets) {
         if ((t.deserializeAttachment() as Attachment).replaced) continue;
-        try {
-          t.send(out);
-        } catch {
-          /* kapanıyor */
-        }
+        this.trySend(t, out);
       }
-    } else if (!a.replaced && a.pid) {
-      const host = this.ctx.getWebSockets('host')[0];
+    } else if (a.pid) {
+      const host = this.host();
       // {"from":"pid", ...gelen alanlar}
-      host?.send(`{"from":${JSON.stringify(a.pid)},${data.slice(1)}`);
+      if (host) this.trySend(host, `{"from":${JSON.stringify(a.pid)},${data.slice(1)}`);
     }
   }
 
   async webSocketClose(ws: WebSocket, code: number) {
-    this.gone(ws);
+    await this.gone(ws);
     try {
       ws.close(code === 1005 ? 1000 : code, 'bye');
     } catch {
@@ -137,24 +266,33 @@ export class Room extends DurableObject<Env> {
   }
 
   async webSocketError(ws: WebSocket) {
-    this.gone(ws);
+    await this.gone(ws);
   }
 
-  private gone(ws: WebSocket) {
-    const a = ws.deserializeAttachment() as Attachment;
-    if (a.role === 'host') {
-      for (const c of this.ctx.getWebSockets('c')) {
-        try {
-          c.send(JSON.stringify({ ev: 'closed' }));
-          c.close(4001, 'host gone');
-        } catch {
-          /* yoksay */
-        }
+  async alarm() {
+    if (this.host()) return;
+    for (const c of this.ctx.getWebSockets('c')) {
+      this.trySend(c, '{"ev":"closed"}');
+      try {
+        c.close(4001, 'host gone');
+      } catch {
+        /* yoksay */
       }
-    } else if (!a.replaced && a.pid) {
-      a.replaced = true;
-      ws.serializeAttachment(a);
-      this.ctx.getWebSockets('host')[0]?.send(JSON.stringify({ ev: 'leave', pid: a.pid }));
+    }
+    await this.ctx.storage.deleteAll();
+  }
+
+  private async gone(ws: WebSocket) {
+    const a = ws.deserializeAttachment() as Attachment;
+    if (a.replaced) return;
+    a.replaced = true;
+    ws.serializeAttachment(a);
+    if (a.role === 'host') {
+      for (const { ws: c } of this.live()) this.trySend(c, '{"ev":"hostaway"}');
+      await this.ctx.storage.setAlarm(Date.now() + HOST_GRACE_MS);
+    } else if (a.pid) {
+      const host = this.host();
+      if (host) this.trySend(host, JSON.stringify({ ev: 'leave', pid: a.pid }));
     }
   }
 }

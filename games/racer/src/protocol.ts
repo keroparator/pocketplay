@@ -31,6 +31,8 @@ export type PadMsg =
   | { nav: -1 | 1 }
   /** Seçili pistle yarışı başlat (yalnız yönetici, select fazında). */
   | { go: 1 }
+  /** Boş yerleri botlarla doldur (8 araca tamamla) aç/kapat (yalnız yönetici, select fazında). */
+  | { bots: boolean }
   /** Sonuç ekranında: tekrar yarış (yönetici). */
   | { again: 1 }
   /** Sonuç ekranında: menüye dön (yönetici). */
@@ -45,6 +47,10 @@ export interface PadState {
   /** select: pistler ve seçili olan. */
   tracks?: TrackInfo[];
   sel?: number;
+  /** select: boş yerler botlarla dolacak mı. */
+  bots?: boolean;
+  /** select: yarışa girecek bot sayısı. */
+  botN?: number;
   /** countdown: kalan saniye (3,2,1). */
   count?: number;
   place: number;

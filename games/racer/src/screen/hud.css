@@ -78,6 +78,8 @@ canvas#c { display: block; width: 100vw; height: 100vh; }
 .hint b { color: var(--admin); }
 .players { display: flex; gap: 0.6rem; flex-wrap: wrap; justify-content: center; max-width: 70vw; }
 .players .p { display: flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.8rem; border-radius: 999px; background: rgb(28 28 32 / 0.85); font-size: 1.05rem; font-weight: 600; }
+.players .p.bots { color: #a1a1aa; font-weight: 500; }
+.players .p.bots.off { opacity: 0.6; }
 .players .dot { width: 0.75rem; height: 0.75rem; border-radius: 50%; }
 
 /* Sonuçlar */

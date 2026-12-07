@@ -90,6 +90,9 @@ function act(a: string) {
       out.send({ nav: a === 'prev' ? -1 : 1 });
       buzz(30);
       return;
+    case 'bots':
+      if (phase() === 'select' && admin) out.send({ bots: !(st?.bots ?? true) });
+      break;
     case 'go':
       if (phase() === 'select' && admin) out.send({ go: 1 });
       break;
@@ -290,7 +293,11 @@ function render() {
     if (dots.childElementCount !== tracks.length) dots.innerHTML = tracks.map(() => '<i></i>').join('');
     [...dots.children].forEach((d, i) => d.classList.toggle('sel', i === sel));
     const guest = pad.querySelector('.view-select .waiting')!;
-    guest.textContent = t ? 'Yönetici pisti seçiyor' : 'Yönetici bekleniyor';
+    const botTxt = st.bots ? (st.botN ? `${st.botN} bot katılacak` : 'Botlara yer yok') : 'Botlar kapalı';
+    guest.textContent = t ? `Yönetici pisti seçiyor · ${botTxt}` : 'Yönetici bekleniyor';
+    const bb = pad.querySelector<HTMLElement>('.bots-btn')!;
+    bb.setAttribute('aria-pressed', String(!!st.bots));
+    $('botsLabel').textContent = st.bots ? (st.botN ? `${st.botN} bot` : 'Bot: yer yok') : 'Bot yok';
   }
 
   // Sonuç

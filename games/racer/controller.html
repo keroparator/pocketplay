@@ -71,7 +71,10 @@
             <span class="face"><svg viewBox="0 0 24 24"><path d="M8.5 4l8 8-8 8" /></svg></span>
           </button>
         </div>
-        <button class="key primary go admin-only" data-a="go" data-up><span class="face">BAŞLAT</span></button>
+        <div class="go-row admin-only">
+          <button class="key secondary bots-btn" data-a="bots" data-up aria-pressed="true"><span class="face"><i class="sw"></i><span id="botsLabel">Botlar</span></span></button>
+          <button class="key primary go" data-a="go" data-up><span class="face">BAŞLAT</span></button>
+        </div>
         <p class="waiting guest-only">Yönetici pisti seçiyor</p>
       </section>
 

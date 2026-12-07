@@ -389,7 +389,26 @@ svg { display: block; }
 .dots { display: flex; gap: 8px; margin-top: 14px; }
 .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
 .dots i.sel { background: var(--accent); }
-.go { height: 64px; width: min(100%, 420px); justify-self: center; }
+.go-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1fr);
+  gap: 12px;
+  width: min(100%, 560px);
+  justify-self: center;
+}
+.go { height: 64px; }
+.bots-btn { height: 64px; }
+.bots-btn .face { flex-direction: row; gap: 10px; font-weight: 700; font-size: 17px; }
+.bots-btn .sw {
+  width: 34px; height: 20px; border-radius: 999px; background: var(--line-strong);
+  position: relative; flex: none; transition: background var(--t-fast, 0.12s);
+}
+.bots-btn .sw::after {
+  content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--text); transition: transform var(--t-fast, 0.12s);
+}
+.bots-btn[aria-pressed='true'] .sw { background: var(--accent); }
+.bots-btn[aria-pressed='true'] .sw::after { transform: translateX(14px); background: var(--accent-ink); }
 
 .primary .face {
   background: var(--accent);

@@ -66,7 +66,7 @@ export class Hud {
   }
 
   // ---------------------------------------------------- seçim
-  showSelect(tracks: { info: TrackInfo; path: string }[], sel: number, adminName: string, players: { name: string; color: string }[], standalone: boolean) {
+  showSelect(tracks: { info: TrackInfo; path: string }[], sel: number, adminName: string, players: { name: string; color: string }[], standalone: boolean, bots: { on: boolean; n: number } | null = null) {
     this.selectEl.classList.remove('hidden');
     const cards = tracks
       .map(
@@ -79,7 +79,8 @@ export class Hud {
     const hint = standalone
       ? '<b>◀ ▶</b> pist seç · <b>Enter</b> başlat'
       : `<b>${esc(adminName)}</b> kumandadan pisti seçip yarışı başlatır`;
-    const pl = players.map((p) => `<div class="p"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</div>`).join('');
+    let pl = players.map((p) => `<div class="p"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</div>`).join('');
+    if (bots) pl += `<div class="p bots${bots.on && bots.n ? '' : ' off'}">${bots.on ? (bots.n ? `+ ${bots.n} bot` : 'Botlara yer yok') : 'Botlar kapalı'}</div>`;
     this.selectEl.innerHTML = `<h1>Roket <span>Ralli</span></h1><div class="cards">${cards}</div><div class="players">${pl}</div><div class="hint">${hint}</div>`;
   }
   hideSelect() {

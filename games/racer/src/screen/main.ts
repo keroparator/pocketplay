@@ -2,6 +2,7 @@
 // Akış: select → (giriş uçuşu) countdown → race → results.
 import * as THREE from 'three';
 import { connectScreen, type GamePlayer } from '@pocketplay/sdk';
+import { PLAYER_COLORS } from '@pocketplay/protocol';
 import type { ItemKind, PadInput, PadMsg, PadState, RacePhase, ScreenMsg, TrackInfo } from '../protocol';
 import { Track, type TrackDef } from './track';
 import { forest } from './tracks/forest';
@@ -110,7 +111,23 @@ const adminName = () => (players.find((p) => p.id === adminId())?.name ?? 'Yöne
 const stats = { falls: 0, catchups: 0, hits: 0, blocks: 0, lands: 0, items: 0, uses: 0 };
 
 const BOT_NAMES = ['Ada', 'Efe', 'Mira', 'Kaan', 'Lale', 'Arda', 'Nil', 'Deniz'];
-const BOT_COLORS = ['#4cc3ff', '#3ddc84', '#ffc933', '#b685ff', '#ff7eb6', '#7ff3ff', '#f4f4f5', '#ffa34d'];
+const GRID = 8;
+/** Platformda boş yerleri botlarla 8 araca tamamla (yönetici kumandadan açar/kapatır). */
+let fillBots = true;
+
+/** Yarışa girecek botlar: oyuncuların kullanmadığı ad ve renklerle. */
+function botList(): GamePlayer[] {
+  const n = sdk.standalone ? clamp(Number(params.get('bots') ?? 3), 0, 7) : fillBots ? Math.max(0, GRID - players.length) : 0;
+  const names = new Set(players.map((p) => p.name.toLocaleLowerCase('tr')));
+  const colors = new Set(players.map((p) => p.color.toLowerCase()));
+  const freeNames = BOT_NAMES.filter((b) => !names.has(b.toLocaleLowerCase('tr')));
+  const freeColors = [...PLAYER_COLORS, '#ff5a36', '#7ff3ff', '#f4f4f5', '#ffa34d'].filter((c) => !colors.has(c.toLowerCase()));
+  return Array.from({ length: n }, (_, i) => ({
+    id: `bot${i}`,
+    name: freeNames[i] ?? `Bot ${i + 1}`,
+    color: freeColors[i % freeColors.length],
+  }));
+}
 
 function send(c: Car | string, m: ScreenMsg) {
   const id = typeof c === 'string' ? c : c.id;
@@ -139,6 +156,7 @@ function refreshSelect() {
     adminName(),
     players,
     sdk.standalone,
+    sdk.standalone ? null : { on: fillBots, n: botList().length },
   );
 }
 
@@ -162,10 +180,7 @@ function startRace() {
   clearCars();
   const track = cur.track;
   const list: { p: GamePlayer; bot: boolean }[] = players.map((p) => ({ p, bot: false }));
-  if (sdk.standalone) {
-    const n = clamp(Number(params.get('bots') ?? 3), 0, 7);
-    for (let i = 0; i < n; i++) list.push({ p: { id: `bot${i}`, name: BOT_NAMES[i], color: BOT_COLORS[i] }, bot: true });
-  }
+  for (const p of botList()) list.push({ p, bot: true });
   list.forEach(({ p, bot }, i) => {
     const c = createCar(p, bot || (sdk.standalone && params.get('humans') === '0'));
     const row = Math.floor(i / 2);
@@ -435,6 +450,8 @@ function padState(id: string): PadState {
   if (phase === 'select') {
     st.tracks = TRACKS;
     st.sel = sel;
+    st.bots = fillBots;
+    st.botN = botList().length;
   }
   if (phase === 'intro') st.count = 3;
   if (phase === 'countdown') st.count = Math.max(1, Math.ceil(phaseT));
@@ -496,6 +513,10 @@ sdk.onMessage((pid, d: PadMsg) => {
   else if ('nav' in d && admin && phase === 'select') {
     sel = (sel + (d.nav > 0 ? 1 : -1) + DEFS.length) % DEFS.length;
     loadTrack(sel);
+    refreshSelect();
+    syncAll(true);
+  } else if ('bots' in d && admin && phase === 'select') {
+    fillBots = !!d.bots;
     refreshSelect();
     syncAll(true);
   } else if ('go' in d && admin && phase === 'select') startRace();

@@ -72,6 +72,11 @@ export interface ControllerGame {
   input(d: unknown): void;
   /** Güvenilir mesaj (tek seferlik basışlar). */
   send(d: unknown): void;
+  /**
+   * Telefonu titret (navigator.vibrate biçimi). Platform içinde üst sayfa titretir; Chrome,
+   * kullanıcının henüz dokunmadığı iframe'in titreşimini engellediği için doğrudan çağırma.
+   */
+  vibrate(p: number | number[]): void;
 }
 
 export function connectController(): ControllerGame {
@@ -93,5 +98,13 @@ export function connectController(): ControllerGame {
     onMessage: (f) => msgFns.push(f),
     input: (d) => !standalone && post({ pp: 'input', d }),
     send: (d) => !standalone && post({ pp: 'send', d }),
+    vibrate: (p) => {
+      if (!standalone) return post({ pp: 'buzz', p });
+      try {
+        navigator.vibrate?.(p);
+      } catch {
+        /* desteklenmiyor */
+      }
+    },
   };
 }

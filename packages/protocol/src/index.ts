@@ -132,4 +132,6 @@ export type BridgeToControllerGame =
 export type BridgeFromControllerGame =
   | { pp: 'ready' }
   | { pp: 'input'; d: unknown }
-  | { pp: 'send'; d: unknown };
+  | { pp: 'send'; d: unknown }
+  /** Titreşimi üst sayfa yapsın: Chrome, dokunulmamış iframe'in titreşimini engelliyor. */
+  | { pp: 'buzz'; p: number | number[] };

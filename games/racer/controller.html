@@ -2,24 +2,126 @@
 <html lang="tr">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#121214" />
     <title>Roket Ralli · Kumanda</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;700;800&display=swap" />
   </head>
   <body>
-    <div id="pad" class="pad">
-      <div class="left">
+    <!-- Düzen her zaman yatay tasarlanır; telefon dik tutulursa .pad CSS ile 90° döner. -->
+    <div id="pad" class="pad" data-phase="wait">
+      <!-- Üst şerit ortada: yatayda sağ üst, dik tutuşta sol üst köşe platformun ✕ düğmesine ayrılır. -->
+      <header class="bar">
+        <span class="who"><i class="dot"></i><span id="name">Oyuncu</span></span>
+        <span class="stat race-only" id="place"><b>–</b><small>/–</small></span>
+        <span class="stat race-only" id="lap"><small>Tur</small><b>–</b><small>/–</small></span>
+        <span class="bar-title" id="barTitle"></span>
+      </header>
+
+      <!-- Bekleme (ilk durum gelmeden önce) -->
+      <section class="view view-wait">
+        <h1>Roket Ralli</h1>
+        <p>Ekrana bak, yarış birazdan başlıyor</p>
+      </section>
+
+      <!-- Yarış + geri sayım -->
+      <section class="view view-drive">
         <div class="steer">
-          <button data-k="l" aria-label="Sol"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" /></svg></button>
-          <button data-k="r" aria-label="Sağ"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8" /></svg></button>
+          <button class="key steer-l" data-k="l" aria-label="Sola dön">
+            <span class="face"><svg viewBox="0 0 24 24"><path d="M15.5 4 7.5 12l8 8" /></svg></span>
+          </button>
+          <button class="key steer-r" data-k="r" aria-label="Sağa dön">
+            <span class="face"><svg viewBox="0 0 24 24"><path d="M8.5 4l8 8-8 8" /></svg></span>
+          </button>
         </div>
-        <button data-k="b" class="brake">FREN</button>
-      </div>
-      <div class="right">
-        <button data-s="rocket" class="skill rocket"><span class="cd"></span><span class="lbl">ROKET</span></button>
-        <button data-s="shield" class="skill shield"><span class="cd"></span><span class="lbl">KALKAN</span></button>
-      </div>
-      <div class="hud" id="hud">Hazırlan…</div>
+        <div class="acts">
+          <button class="key brake" data-k="b" aria-label="Fren">
+            <span class="face">
+              <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3" /></svg>
+              <span>FREN</span>
+            </span>
+          </button>
+          <button class="key item" id="item" data-a="use" data-item="" aria-label="Eşyayı kullan">
+            <span class="face">
+              <span class="fill"></span>
+              <svg class="ico" viewBox="0 0 24 24"><use id="itemIco" href="#i-box" /></svg>
+              <span class="item-name" id="itemName">Kutu topla</span>
+              <span class="item-hint" id="itemHint"></span>
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Pist seçimi -->
+      <section class="view view-select">
+        <div class="pick">
+          <button class="key nav admin-only" data-a="prev" aria-label="Önceki pist">
+            <span class="face"><svg viewBox="0 0 24 24"><path d="M15.5 4 7.5 12l8 8" /></svg></span>
+          </button>
+          <div class="track">
+            <h1 id="trackTitle">Pist</h1>
+            <p id="trackSub"></p>
+            <div class="dots" id="trackDots"></div>
+          </div>
+          <button class="key nav admin-only" data-a="next" aria-label="Sonraki pist">
+            <span class="face"><svg viewBox="0 0 24 24"><path d="M8.5 4l8 8-8 8" /></svg></span>
+          </button>
+        </div>
+        <button class="key primary go admin-only" data-a="go" data-up><span class="face">BAŞLAT</span></button>
+        <p class="waiting guest-only">Yönetici pisti seçiyor</p>
+      </section>
+
+      <!-- Sonuç -->
+      <section class="view view-results">
+        <div class="result">
+          <b id="resPlace">1.</b>
+          <span id="resText">oldun</span>
+        </div>
+        <div class="res-acts admin-only">
+          <button class="key secondary" data-a="quit" data-up><span class="face">Menüye dön</span></button>
+          <button class="key primary" data-a="again" data-up><span class="face">Tekrar</span></button>
+        </div>
+        <p class="waiting guest-only">Yönetici karar veriyor</p>
+      </section>
+
+      <!-- Üst katmanlar: dokunmayı engellemez -->
+      <div class="count" id="count"></div>
+      <div class="notice" id="respawn">Pist dışı — yeniden konuluyorsun</div>
+      <div class="notice" id="finNote"></div>
+      <div class="toast" id="toast"></div>
+      <div class="flash" id="flash"></div>
+      <div class="demo-log" id="demoLog" hidden></div>
     </div>
+
+    <!-- İkonlar: düz, tek renk -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-rocket" viewBox="0 0 24 24">
+        <g transform="rotate(45 12 12)">
+          <path d="M12 1.5c3 2.4 4.4 5.9 4.4 9.8v4.4H7.6v-4.4c0-3.9 1.4-7.4 4.4-9.8Z" />
+          <path d="M7.6 11.8 4.2 15.6v3.6l3.4-2.2ZM16.4 11.8l3.4 3.8v3.6l-3.4-2.2Z" />
+          <path d="M9.6 17.4h4.8L12 22.4Z" />
+        </g>
+      </symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 2.2 20 5v6.3c0 5-3.3 8.8-8 10.5-4.7-1.7-8-5.5-8-10.5V5l8-2.8Z" />
+      </symbol>
+      <symbol id="i-turbo" viewBox="0 0 24 24">
+        <path d="M13.6 1.8 4.5 13.4h6l-1.4 8.8 9.4-12h-6.2l1.3-8.4Z" />
+      </symbol>
+      <symbol id="i-box" viewBox="0 0 24 24">
+        <path
+          d="M4 7.5 12 3.5l8 4v9l-8 4-8-4v-9Z M4 7.5l8 4 8-4 M12 11.5v9"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linejoin="round"
+        />
+      </symbol>
+    </svg>
     <script type="module" src="/src/controller.ts"></script>
   </body>
 </html>

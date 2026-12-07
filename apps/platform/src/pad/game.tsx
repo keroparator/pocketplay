@@ -20,6 +20,7 @@ export function GameFrame({ url, me }: { url: string; me: PlayerInfo }) {
         post({ pp: 'init', me: { id: p.id, name: p.name, color: p.color, admin: p.admin } });
       } else if (m.pp === 'input') send({ t: 'gi', d: m.d }, true);
       else if (m.pp === 'send') send({ t: 'g', d: m.d });
+      else if (m.pp === 'buzz') buzz(m.p);
     };
     window.addEventListener('message', onMsg);
     setGameSink((d) => post({ pp: 'msg', d }));

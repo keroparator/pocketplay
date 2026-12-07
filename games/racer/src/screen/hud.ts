@@ -1,0 +1,253 @@
+// Ekran HUD'u (HTML overlay): sıralama, tur, afiş, bildirim, geri sayım, isim etiketleri,
+// mini harita, pist seçimi ve sonuçlar. Sade, TV'den okunur.
+import './hud.css';
+import type { ItemKind, TrackInfo } from '../protocol';
+import { fmtTime } from './util';
+
+export const ICONS: Record<ItemKind, string> = {
+  rocket:
+    '<svg viewBox="0 0 24 24"><path fill="#ff5a36" d="M14 3c3.5 0 6 1 7 2-0.2 3.6-1.8 6.6-4.6 8.8L15 18l-3-1-4-4-1-3 4.2-1.4C12.5 6 13 4 14 3z"/><circle cx="15.5" cy="8.5" r="1.8" fill="#f4f4f5"/><path fill="#ffb020" d="M7 14l3 3-4.5 3.5L3 21l.5-2.5z"/></svg>',
+  shield:
+    '<svg viewBox="0 0 24 24"><path fill="#4cc3ff" d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path fill="#c9f1ff" d="M12 5l5 2v4c0 3.4-2.2 6.2-5 7.6z"/></svg>',
+  turbo: '<svg viewBox="0 0 24 24"><path fill="#ffc933" d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg>',
+};
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+const h = (cls: string, html = '') => {
+  const e = document.createElement('div');
+  e.className = cls;
+  e.innerHTML = html;
+  return e;
+};
+
+export interface StandRow {
+  id: string;
+  name: string;
+  color: string;
+  place: number;
+  lap: number;
+  laps: number;
+  item: ItemKind | null;
+  time: number | null;
+}
+
+export interface TagInfo {
+  id: string;
+  name: string;
+  color: string;
+  x: number;
+  y: number;
+  visible: boolean;
+  stun: boolean;
+  item: ItemKind | null;
+}
+
+export class Hud {
+  private stand = h('standings panel');
+  private lap = h('lapbox panel');
+  private bannerEl = h('banner');
+  private toasts = h('toasts');
+  private countEl = h('count');
+  private tagsEl = h('tags');
+  private mini = h('minimap panel');
+  private selectEl = h('select hidden');
+  private resultsEl = h('results hidden');
+  private tags = new Map<string, HTMLElement>();
+  private bannerT = 0;
+  private miniDots = new Map<string, SVGCircleElement>();
+  private standKey = '';
+
+  constructor(private root: HTMLElement) {
+    root.append(this.tagsEl, this.stand, this.lap, this.mini, this.bannerEl, this.toasts, this.countEl, this.selectEl, this.resultsEl);
+  }
+
+  setRaceVisible(on: boolean) {
+    for (const e of [this.stand, this.lap, this.mini, this.tagsEl]) e.classList.toggle('hidden', !on);
+  }
+
+  // ---------------------------------------------------- seçim
+  showSelect(tracks: { info: TrackInfo; path: string }[], sel: number, adminName: string, players: { name: string; color: string }[], standalone: boolean) {
+    this.selectEl.classList.remove('hidden');
+    const cards = tracks
+      .map(
+        (t, i) => `<div class="card${i === sel ? ' on' : ''}">
+          <svg viewBox="0 0 320 180"><path d="${t.path}" fill="none" stroke="#3a3a42" stroke-width="16" stroke-linejoin="round"/>
+          <path d="${t.path}" fill="none" stroke="${i === sel ? '#ff5a36' : '#a1a1aa'}" stroke-width="6" stroke-linejoin="round"/></svg>
+          <h2>${esc(t.info.title)}</h2><p>${esc(t.info.sub)}</p></div>`,
+      )
+      .join('');
+    const hint = standalone
+      ? '<b>◀ ▶</b> pist seç · <b>Enter</b> başlat'
+      : `<b>${esc(adminName)}</b> kumandadan pisti seçip yarışı başlatır`;
+    const pl = players.map((p) => `<div class="p"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</div>`).join('');
+    this.selectEl.innerHTML = `<h1>Roket <span>Ralli</span></h1><div class="cards">${cards}</div><div class="players">${pl}</div><div class="hint">${hint}</div>`;
+  }
+  hideSelect() {
+    this.selectEl.classList.add('hidden');
+  }
+
+  // ---------------------------------------------------- yarış
+  setStandings(rows: StandRow[]) {
+    const key = JSON.stringify(rows.map((r) => [r.id, r.lap, r.item, r.time != null]));
+    if (key === this.standKey) return;
+    this.standKey = key;
+    this.stand.innerHTML = rows
+      .map(
+        (r) => `<div class="row${r.place === 1 ? ' first' : ''}"><span class="pl">${r.place}</span><span class="dot" style="background:${r.color}"></span>
+        <span class="nm">${esc(r.name)}</span><span class="lp${r.time != null ? ' fin' : ''}">${r.time != null ? fmtTime(r.time) : `${r.lap}/${r.laps}`}</span>
+        <span class="it">${r.item ? ICONS[r.item] : ''}</span></div>`,
+      )
+      .join('');
+  }
+
+  setLap(lap: number, laps: number, time: number) {
+    this.lap.innerHTML = `<div class="l">TUR</div><div class="v">${lap}<small>/${laps}</small></div><div class="t">${fmtTime(time)}</div>`;
+  }
+
+  count(text: string | null) {
+    if (!text) {
+      this.countEl.className = 'count';
+      return;
+    }
+    this.countEl.textContent = text;
+    this.countEl.className = 'count';
+    void this.countEl.offsetWidth;
+    this.countEl.className = `count on${text.length > 1 ? ' go' : ''}`;
+    clearTimeout(this.countTimer);
+    this.countTimer = window.setTimeout(() => (this.countEl.className = 'count'), 950);
+  }
+  private countTimer = 0;
+
+  banner(text: string, accent = false, time = 1.8) {
+    this.bannerEl.textContent = text;
+    this.bannerEl.className = `banner on${accent ? ' accent' : ''}`;
+    this.bannerT = time;
+  }
+
+  toast(text: string, color?: string) {
+    const t = h('toast', `${color ? `<span class="dot" style="background:${color}"></span>` : ''}${esc(text)}`);
+    this.toasts.prepend(t);
+    while (this.toasts.children.length > 4) this.toasts.lastElementChild!.remove();
+    setTimeout(() => t.classList.add('out'), 2600);
+    setTimeout(() => t.remove(), 3100);
+  }
+
+  tick(dt: number) {
+    if (this.bannerT > 0) {
+      this.bannerT -= dt;
+      if (this.bannerT <= 0) this.bannerEl.className = 'banner';
+    }
+  }
+
+  /** Etiketlerin yumuşatılmış dikey kayması (çakışma çözümü), ve ölçülen boyutları. */
+  private tagDy = new Map<string, number>();
+  private tagSize = new Map<string, { w: number; h: number }>();
+
+  /**
+   * Kalabalıkta etiketler üst üste binmesin: kameraya yakın (ekranda alttaki) etiket yerinde kalır,
+   * arkadakiler çakıştıkları etiketin üstüne itilir. Kayma yumuşatılır (titreme olmasın).
+   */
+  private declutter(list: TagInfo[]) {
+    const vis = list.filter((t) => t.visible).sort((a, b) => b.y - a.y);
+    const placed: { l: number; r: number; t: number; b: number }[] = [];
+    for (const t of vis) {
+      const sz = this.tagSize.get(t.id) ?? { w: 90, h: 30 };
+      let bottom = t.y;
+      for (let i = 0; i < 6; i++) {
+        const hit = placed.find((q) => t.x + sz.w / 2 > q.l && t.x - sz.w / 2 < q.r && bottom > q.t && bottom - sz.h < q.b);
+        if (!hit) break;
+        bottom = hit.t - 2;
+      }
+      placed.push({ l: t.x - sz.w / 2, r: t.x + sz.w / 2, t: bottom - sz.h, b: bottom });
+      const target = bottom - t.y;
+      const prev = this.tagDy.get(t.id) ?? target;
+      const dy = prev + (target - prev) * 0.25;
+      this.tagDy.set(t.id, dy);
+      t.y += dy;
+    }
+  }
+
+  setTags(list: TagInfo[]) {
+    const seen = new Set<string>();
+    this.declutter(list);
+    for (const t of list) {
+      seen.add(t.id);
+      let e = this.tags.get(t.id);
+      if (!e) {
+        e = h('tag', `<span class="dot" style="background:${t.color}"></span><span>${esc(t.name)}</span><span class="ic"></span>`);
+        e.dataset.item = '';
+        this.tagsEl.append(e);
+        this.tags.set(t.id, e);
+      }
+      e.style.display = t.visible ? '' : 'none';
+      if (!t.visible) continue;
+      e.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) translate(-50%, -100%)`;
+      e.classList.toggle('stun', t.stun);
+      const it = t.item ?? '';
+      if (e.dataset.item !== it) {
+        e.dataset.item = it;
+        e.classList.toggle('has', !!t.item);
+        e.querySelector('.ic')!.innerHTML = t.item ? ICONS[t.item] : '';
+        this.tagSize.delete(t.id);
+      }
+      if (!this.tagSize.has(t.id) && e.offsetWidth) this.tagSize.set(t.id, { w: e.offsetWidth, h: e.offsetHeight });
+    }
+    for (const [id, e] of this.tags) if (!seen.has(id)) {
+      e.remove();
+      this.tags.delete(id);
+      this.tagDy.delete(id);
+      this.tagSize.delete(id);
+    }
+  }
+
+  setMinimap(path: string) {
+    this.mini.innerHTML = `<svg viewBox="0 0 260 200"><path d="${path}" fill="none" stroke="#f4f4f5" stroke-opacity="0.85" stroke-width="7" stroke-linejoin="round"/></svg>`;
+    this.miniDots.clear();
+  }
+
+  setMiniDots(dots: { id: string; color: string; x: number; y: number; lead: boolean }[]) {
+    const svg = this.mini.querySelector('svg');
+    if (!svg) return;
+    for (const d of dots) {
+      let c = this.miniDots.get(d.id);
+      if (!c) {
+        c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        c.setAttribute('r', '7');
+        c.setAttribute('stroke', '#1c1c20');
+        c.setAttribute('stroke-width', '2.5');
+        c.setAttribute('fill', d.color);
+        svg.append(c);
+        this.miniDots.set(d.id, c);
+      }
+      c.setAttribute('cx', d.x.toFixed(1));
+      c.setAttribute('cy', d.y.toFixed(1));
+    }
+    for (const [id, c] of this.miniDots) if (!dots.some((d) => d.id === id)) {
+      c.remove();
+      this.miniDots.delete(id);
+    }
+  }
+
+  // ---------------------------------------------------- sonuçlar
+  /** Afiş ve bildirimleri temizle (faz değişiminde). */
+  clearEvents() {
+    this.toasts.innerHTML = '';
+    this.bannerEl.className = 'banner';
+    this.bannerT = 0;
+    this.count(null);
+  }
+
+  showResults(rows: { name: string; color: string; place: number; time: number | null }[], left: number, adminName: string, standalone: boolean) {
+    this.resultsEl.classList.remove('hidden');
+    const list = rows
+      .map((r) => `<div class="r"><span class="pl">${r.place}.</span><span class="dot" style="background:${r.color}"></span><span>${esc(r.name)}</span><span class="tm">${r.time != null ? fmtTime(r.time) : 'bitiremedi'}</span></div>`)
+      .join('');
+    const foot = standalone
+      ? `<b>Enter</b> tekrar · ${Math.ceil(left)} sn`
+      : `<b>${esc(adminName)}</b> tekrar başlatabilir · menüye dönüş ${Math.ceil(left)} sn`;
+    this.resultsEl.innerHTML = `<div class="box panel"><h2>Sonuçlar</h2>${list}<div class="foot">${foot}</div></div>`;
+  }
+  hideResults() {
+    this.resultsEl.classList.add('hidden');
+  }
+}

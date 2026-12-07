@@ -55,6 +55,8 @@ export interface PadState {
   item: ItemKind | null;
   /** Kalkan/turbo etkin mi (düğmede gösterim için). */
   active?: ItemKind | null;
+  /** Etkin eşyanın kalan oranı (1 → 0), dolum çubuğu için. */
+  activeT?: number;
   /** Bitirdiyse sıra. */
   fin?: number;
   /** Pistten düştü / yeniden konuluyor. */

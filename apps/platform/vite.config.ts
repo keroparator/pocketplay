@@ -16,6 +16,19 @@ function lanIp(): string {
 // Her derlemenin kimliği. version.json ile karşılaştırılır (bkz. src/version.ts).
 const BUILD_ID = Date.now().toString(36);
 
+// Geliştirmede /play → play.html (yayında Worker yapar).
+function playRoute(): Plugin {
+  return {
+    name: 'pp-play-route',
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (req.url === '/play' || req.url === '/play/') req.url = '/play.html';
+        next();
+      });
+    },
+  };
+}
+
 function versionFile(): Plugin {
   return {
     name: 'pp-version',
@@ -27,7 +40,7 @@ function versionFile(): Plugin {
 }
 
 export default defineConfig(({ command }) => ({
-  plugins: [preact(), versionFile()],
+  plugins: [preact(), playRoute(), versionFile()],
   define: {
     __DEV_LAN_ORIGIN__: JSON.stringify(command === 'serve' ? `http://${lanIp()}:5173` : ''),
     __BUILD__: JSON.stringify(command === 'serve' ? 'dev' : BUILD_ID),

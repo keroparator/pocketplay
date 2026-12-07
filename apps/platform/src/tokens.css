@@ -75,3 +75,9 @@
     --t-med: 0ms;
   }
 }
+
+/* Kumanda (telefon) ekleri */
+:root {
+  --glow-ok: 0 0 0 4px var(--ok), 0 0 40px rgb(61 220 132 / 0.55); /* "hazır" anı, tek parlama */
+  --scrim: rgb(0 0 0 / 0.55); /* panel arkası ve oyun üstü küçük tuş zemini (blur yok) */
+}

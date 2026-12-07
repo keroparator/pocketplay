@@ -1,0 +1,471 @@
+// Ana ekranın durumu ve ağ mantığı. Arayüzden bağımsız; bileşenler hooks.ts ile abone olur.
+// Akış: lobi → herkes hazır → menü → oyun (iframe) ya da bağlantı testi.
+import QRCode from 'qrcode';
+import { HostNet, type RoomInfo } from '@pocketplay/net';
+import {
+  MAX_PLAYERS,
+  PLAYER_COLORS,
+  nameKey,
+  type CtrlMsg,
+  type DeviceInfo,
+  type GameEntry,
+  type GamePlayer,
+  type HostMsg,
+  type NavKey,
+  type Phase,
+  type PlayerInfo,
+} from '@pocketplay/protocol';
+import { GAMES } from '../catalog';
+import { watchVersion } from '../version';
+import { GameFrame } from './game-frame';
+
+export interface Player extends PlayerInfo {
+  joinedAt: number;
+}
+
+/** Test modunda bir dokunuş (0..1 normalize). */
+export interface Tap {
+  id: number;
+  x: number;
+  y: number;
+}
+
+/** Sık değişen oyuncu verisi; yalnız ilgili bileşen yeniden çizilir. */
+export interface Live {
+  samples: number[];
+  dev: DeviceInfo | null;
+  taps: Tap[];
+}
+
+const START_DELAY_MS = 1500;
+const LEAVE_GRACE_MS = 60_000;
+const SAMPLE_COUNT = 40;
+const TAP_MS = 700;
+const PING_TEST_MS = 250;
+const PING_NORMAL_MS = 1000;
+const TOAST_MS = 2600;
+const STORE_KEY = 'pp.host';
+
+// ------------------------------------------------------------------ abonelik
+
+function channel() {
+  const subs = new Set<() => void>();
+  return {
+    on(fn: () => void) {
+      subs.add(fn);
+      return () => {
+        subs.delete(fn);
+      };
+    },
+    emit() {
+      for (const fn of subs) fn();
+    },
+  };
+}
+
+/** Yapısal değişiklik (faz, oyuncu listesi, seçim, bağlantı durumu). */
+export const structure = channel();
+/** Bildirim (toast). */
+export const toastChannel = channel();
+const liveChannels = new Map<string, ReturnType<typeof channel>>();
+
+export function onLive(pid: string, fn: () => void) {
+  let ch = liveChannels.get(pid);
+  if (!ch) liveChannels.set(pid, (ch = channel()));
+  return ch.on(fn);
+}
+const emitLive = (pid: string) => liveChannels.get(pid)?.emit();
+
+// ------------------------------------------------------------------ durum
+
+export const host = {
+  phase: 'lobby' as Phase,
+  code: '',
+  /** Telefondan elle girilecek adresin host kısmı (ör. pocketplay.app). */
+  joinHost: '',
+  qrSvg: '',
+  players: new Map<string, Player>(),
+  selected: 0,
+  frame: null as GameFrame | null,
+  starting: false,
+  reconnecting: false,
+  toast: null as { id: number; text: string } | null,
+};
+
+const live = new Map<string, Live>();
+export function liveOf(pid: string): Live {
+  let l = live.get(pid);
+  if (!l) live.set(pid, (l = { samples: [], dev: null, taps: [] }));
+  return l;
+}
+
+let net: HostNet;
+let current: GameEntry | null = null;
+let startTimer: ReturnType<typeof setTimeout> | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let toastId = 0;
+let tapId = 0;
+let versionCheck: (() => void) | undefined;
+const leaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+export const ordered = () => [...host.players.values()].sort((a, b) => a.joinedAt - b.joinedAt);
+export const connected = () => ordered().filter((p) => p.connected);
+const gamePlayers = (): GamePlayer[] => connected().map(({ id, name, color }) => ({ id, name, color }));
+
+function assignAdmin() {
+  const first = connected()[0];
+  for (const p of host.players.values()) p.admin = p === first;
+}
+
+function freeColor(): string {
+  const used = new Set([...host.players.values()].map((p) => p.color));
+  return PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[host.players.size % PLAYER_COLORS.length];
+}
+
+export function toast(text: string) {
+  host.toast = { id: ++toastId, text };
+  toastChannel.emit();
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    host.toast = null;
+    toastChannel.emit();
+  }, TOAST_MS);
+}
+
+// Değişiklikleri mikro görevde toplar: tek çizim + (gerekirse) tek durum yayını.
+let queued = false;
+let needBroadcast = false;
+function changed(broadcast = true) {
+  needBroadcast ||= broadcast;
+  if (queued) return;
+  queued = true;
+  queueMicrotask(() => {
+    queued = false;
+    structure.emit();
+    if (needBroadcast) broadcastState();
+    needBroadcast = false;
+  });
+}
+
+function setPhase(p: Phase) {
+  if (host.phase === p) return;
+  if (p === 'test') net.setPingInterval(PING_TEST_MS);
+  else if (host.phase === 'test') net.setPingInterval(PING_NORMAL_MS);
+  host.phase = p;
+  changed();
+  versionCheck?.();
+}
+
+// ------------------------------------------------------------------ kumandaya durum
+
+function stateFor(pid: string): HostMsg {
+  return {
+    t: 'state',
+    phase: host.phase,
+    you: pid,
+    code: host.code,
+    starting: !!startTimer,
+    players: ordered().map(({ joinedAt: _j, ...p }) => p),
+    menu: {
+      selected: host.selected,
+      games: GAMES.map(({ id, title, available, kind }) => ({ id, title, available, kind })),
+    },
+    game: current?.controllerUrl
+      ? { id: current.id, title: current.title, controllerUrl: current.controllerUrl }
+      : undefined,
+  };
+}
+
+function broadcastState() {
+  for (const p of host.players.values()) if (p.connected) net.send(p.id, stateFor(p.id));
+}
+
+const noticeAll = (text: string) => {
+  for (const p of connected()) net.send(p.id, { t: 'notice', text });
+};
+
+// ------------------------------------------------------------------ oda ve geri bağlanma
+
+function loadSaved(): RoomInfo | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(STORE_KEY) ?? 'null');
+    if (v && typeof v.code === 'string' && typeof v.key === 'string') return { code: v.code, key: v.key };
+  } catch {
+    /* bozuk kayıt */
+  }
+  return null;
+}
+
+function joinOrigin(): string {
+  // Geliştirmede localhost yerine yerel ağ adresi (telefon ona ulaşabilir).
+  return __DEV_LAN_ORIGIN__ && /^(localhost|127\.)/.test(location.hostname) ? __DEV_LAN_ORIGIN__ : location.origin;
+}
+
+function makeQr(code: string) {
+  const origin = joinOrigin();
+  host.joinHost = new URL(origin).host;
+  const css = getComputedStyle(document.documentElement);
+  const dark = css.getPropertyValue('--qr-ink').trim() || '#000000';
+  const light = css.getPropertyValue('--qr-paper').trim() || '#ffffff';
+  QRCode.toString(`${origin}/play.html?r=${code}`, {
+    type: 'svg',
+    margin: 0,
+    errorCorrectionLevel: 'M',
+    color: { dark, light },
+  })
+    .then((svg) => {
+      if (host.code !== code) return;
+      host.qrSvg = svg;
+      changed(false);
+    })
+    .catch(() => toast('QR üretilemedi'));
+}
+
+export function startHost() {
+  versionCheck = watchVersion(() => host.phase === 'lobby' && host.players.size === 0) ?? undefined;
+  net = new HostNet(
+    {
+      room(code, key) {
+        try {
+          sessionStorage.setItem(STORE_KEY, JSON.stringify({ code, key }));
+        } catch {
+          /* depolama kapalı */
+        }
+        if (code !== host.code) {
+          host.code = code;
+          host.qrSvg = '';
+          makeQr(code);
+        }
+        changed();
+      },
+      join: onJoin,
+      leave: onLeave,
+      msg: onCtrl,
+      link(pid, k) {
+        const p = host.players.get(pid);
+        if (!p) return;
+        p.link = k;
+        changed();
+      },
+      rtt(pid, ms, raw) {
+        const p = host.players.get(pid);
+        if (!p) return;
+        p.rtt = ms;
+        const l = liveOf(pid);
+        l.samples.push(raw);
+        if (l.samples.length > SAMPLE_COUNT) l.samples.shift();
+        if (host.phase === 'test') net.send(pid, { t: 'rtt', ms, link: p.link }, true);
+        emitLive(pid);
+      },
+      status(s) {
+        const r = s === 'reconnecting';
+        if (r === host.reconnecting) return;
+        host.reconnecting = r;
+        changed(false);
+      },
+      lost() {
+        try {
+          sessionStorage.removeItem(STORE_KEY);
+        } catch {
+          /* yok say */
+        }
+        location.reload();
+      },
+    },
+    loadSaved(),
+  );
+}
+
+// ------------------------------------------------------------------ oyuncular
+
+function onJoin(pid: string, name: string) {
+  const t = leaveTimers.get(pid);
+  if (t) clearTimeout(t);
+  leaveTimers.delete(pid);
+  const existing = host.players.get(pid);
+  if (existing) {
+    existing.connected = true;
+    existing.name = name;
+    existing.link = 'connecting';
+  } else {
+    // Aynı isimle bekleyen (kopmuş) kayıt varsa: kişi yeni cihazla dönmüş sayılır.
+    const key = nameKey(name);
+    const ghost = [...host.players.values()].find((p) => !p.connected && nameKey(p.name) === key);
+    if (ghost) dropPlayer(ghost.id);
+    if (host.players.size >= MAX_PLAYERS) {
+      net.send(pid, { t: 'notice', text: 'Oda dolu (en fazla 8 kişi).' });
+      return;
+    }
+    host.players.set(pid, {
+      id: pid,
+      name,
+      color: ghost?.color ?? freeColor(),
+      ready: false,
+      admin: false,
+      connected: true,
+      link: 'connecting',
+      rtt: null,
+      joinedAt: ghost?.joinedAt ?? performance.now(),
+    });
+    toast(ghost ? `${name} geri döndü` : `${name} katıldı`);
+  }
+  rosterChanged();
+}
+
+function onLeave(pid: string) {
+  const p = host.players.get(pid);
+  if (!p) return;
+  if (host.phase === 'lobby') {
+    dropPlayer(pid);
+  } else {
+    p.connected = false;
+    leaveTimers.set(
+      pid,
+      setTimeout(() => {
+        dropPlayer(pid);
+        rosterChanged();
+      }, LEAVE_GRACE_MS),
+    );
+  }
+  rosterChanged();
+}
+
+/** Kaydı tamamen siler (bildirim/yeniden atama çağıranda). */
+function dropPlayer(pid: string) {
+  const t = leaveTimers.get(pid);
+  if (t) clearTimeout(t);
+  leaveTimers.delete(pid);
+  host.players.delete(pid);
+  live.delete(pid);
+}
+
+function rosterChanged() {
+  assignAdmin();
+  host.frame?.players(gamePlayers());
+  checkStart();
+  changed();
+}
+
+function kick(pid: string) {
+  const p = host.players.get(pid);
+  if (!p) return;
+  net.kick(pid);
+  dropPlayer(pid);
+  rosterChanged();
+  toast(`${p.name} odadan çıkarıldı`);
+}
+
+// ------------------------------------------------------------------ kumanda mesajları
+
+const clamp01 = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.5);
+
+function onCtrl(pid: string, m: CtrlMsg) {
+  const p = host.players.get(pid);
+  if (!p) return;
+  switch (m.t) {
+    case 'ready':
+      if (host.phase === 'lobby') {
+        p.ready = !!m.v;
+        checkStart();
+        changed();
+      }
+      break;
+    case 'nav':
+      if (p.admin) nav(m.k);
+      break;
+    case 'gi':
+      host.frame?.input(pid, m.d);
+      break;
+    case 'g':
+      host.frame?.message(pid, m.d);
+      break;
+    case 'kick':
+      if (p.admin && m.pid !== pid) kick(m.pid);
+      break;
+    case 'tap': {
+      if (host.phase !== 'test') break;
+      const l = liveOf(pid);
+      const tap = { id: ++tapId, x: clamp01(m.x), y: clamp01(m.y) };
+      l.taps.push(tap);
+      emitLive(pid);
+      setTimeout(() => {
+        const i = l.taps.indexOf(tap);
+        if (i >= 0) l.taps.splice(i, 1);
+        emitLive(pid);
+      }, TAP_MS);
+      break;
+    }
+    case 'buzzall':
+      if (p.admin && host.phase === 'test') for (const q of connected()) net.send(q.id, { t: 'buzz', p: [80, 60, 80] });
+      break;
+    case 'dev':
+      if (m.info && typeof m.info === 'object') {
+        liveOf(pid).dev = m.info;
+        emitLive(pid);
+      }
+      break;
+  }
+}
+
+// ------------------------------------------------------------------ akış
+
+function checkStart() {
+  if (host.phase !== 'lobby') return;
+  const list = connected();
+  const allReady = list.length > 0 && list.every((p) => p.ready);
+  if (allReady && !startTimer) {
+    startTimer = setTimeout(() => {
+      startTimer = null;
+      host.starting = false;
+      setPhase('menu');
+    }, START_DELAY_MS);
+  } else if (!allReady && startTimer) {
+    clearTimeout(startTimer);
+    startTimer = null;
+  }
+  host.starting = !!startTimer;
+}
+
+/** Yönetici kumandası ya da klavye. Menüde yalnız sol/sağ/SEÇ. */
+export function nav(k: NavKey) {
+  if (host.phase === 'menu') {
+    const n = GAMES.length;
+    if (k === 'left') host.selected = (host.selected - 1 + n) % n;
+    else if (k === 'right') host.selected = (host.selected + 1) % n;
+    else if (k === 'ok') return launch(GAMES[host.selected]);
+    else return;
+    changed();
+  } else if ((host.phase === 'game' || host.phase === 'test') && k === 'back') {
+    backToMenu();
+  }
+}
+
+function launch(g: GameEntry) {
+  if (g.kind === 'tool') {
+    if (g.id === 'test') setPhase('test');
+    return;
+  }
+  if (!g.available || !g.screenUrl) {
+    toast(`${g.title} yakında geliyor`);
+    noticeAll(`${g.title} yakında geliyor`);
+    return;
+  }
+  current = g;
+  host.frame = new GameFrame(g.screenUrl, {
+    players: gamePlayers,
+    send(to, d) {
+      const m: HostMsg = { t: 'g', d };
+      if (to === '*') for (const p of connected()) net.send(p.id, m);
+      else net.send(to, m);
+    },
+    end: backToMenu,
+  });
+  setPhase('game');
+}
+
+function backToMenu() {
+  host.frame?.destroy();
+  host.frame = null;
+  current = null;
+  setPhase('menu');
+}

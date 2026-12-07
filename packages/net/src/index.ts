@@ -144,7 +144,8 @@ export interface HostHandlers {
   leave(pid: string): void;
   msg(pid: string, m: CtrlMsg): void;
   link(pid: string, k: LinkKind): void;
-  rtt(pid: string, ms: number): void;
+  /** ms: yumuşatılmış gecikme (gösterim), raw: son ham ölçüm (grafik/jitter). */
+  rtt(pid: string, ms: number, raw: number): void;
   /** Sunucu bağlantısının durumu (koparsa kendi kendine yeniden bağlanır). */
   status(s: HostStatus): void;
   /** Oda geri alınamadı (süre doldu); sayfa yeni oda açmalı. */
@@ -299,7 +300,7 @@ export class HostNet {
       const prev = this.rtts.get(pid);
       const v = prev == null ? sample : prev * 0.7 + sample * 0.3;
       this.rtts.set(pid, v);
-      this.h.rtt(pid, Math.round(v));
+      this.h.rtt(pid, Math.round(v), Math.round(sample));
       return;
     }
     if (m.t === 'relink') {
@@ -378,6 +379,7 @@ export class ControllerNet {
   private lastFast = 0;
   private p2pOk = typeof RTCPeerConnection !== 'undefined';
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private kaTimer: ReturnType<typeof setInterval>;
   private onVis = () => {
     if (document.visibilityState === 'visible') this.resume();
   };
@@ -389,7 +391,7 @@ export class ControllerNet {
     private h: ControllerHandlers,
   ) {
     this.connect();
-    setInterval(() => {
+    this.kaTimer = setInterval(() => {
       if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(KEEPALIVE_PING);
     }, KEEPALIVE_MS);
     document.addEventListener('visibilitychange', this.onVis);
@@ -455,14 +457,8 @@ export class ControllerNet {
   }
 
   private finish(s: ControllerStatus) {
-    this.dead = true;
-    this.link?.close();
+    this.close();
     this.link = undefined;
-    try {
-      this.ws?.close();
-    } catch {
-      /* yoksay */
-    }
     this.setStatus(s);
   }
 
@@ -484,7 +480,11 @@ export class ControllerNet {
   /** Bağlantıyı kalıcı kapat (sayfadan ayrılma). */
   close() {
     this.dead = true;
+    clearInterval(this.kaTimer);
+    if (this.retryTimer) clearTimeout(this.retryTimer);
     document.removeEventListener('visibilitychange', this.onVis);
+    window.removeEventListener('online', this.onVis);
+    window.removeEventListener('pageshow', this.onVis);
     this.link?.close();
     try {
       this.ws?.close();

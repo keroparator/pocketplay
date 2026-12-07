@@ -7,7 +7,8 @@
 // Host koparsa oda HOST_GRACE_MS boyunca açık kalır; kumandalar bağlı bekler.
 // Bağlantıyı canlı tutmak için istemciler 'ping' yollar, DO uyanmadan 'pong' döner
 // (Cloudflare boşta duran WebSocket'i ~100 sn'de kesiyordu).
-// Statik dosyalar (platform + oyunlar) aynı Worker'dan servis edilir.
+// Statik dosyalar (platform + oyunlar) aynı Worker'dan servis edilir; dosyası olan yol Worker'a
+// hiç gelmez (version.json dahil; varsayılan başlık max-age=0, must-revalidate).
 
 import { DurableObject } from 'cloudflare:workers';
 
@@ -75,12 +76,6 @@ export default {
       if (url.pathname === '/') return env.ASSETS.fetch(new Request(new URL('/index.html', url), req));
       if (url.pathname === '/play' || url.pathname === '/play/')
         return env.ASSETS.fetch(new Request(new URL('/play.html', url), req));
-      if (url.pathname === '/version.json') {
-        const res = await env.ASSETS.fetch(req);
-        const out = new Response(res.body, res);
-        out.headers.set('cache-control', 'no-store');
-        return out;
-      }
       return env.ASSETS.fetch(req);
     }
     return new Response('bulunamadı', { status: 404 });

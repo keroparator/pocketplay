@@ -1,7 +1,7 @@
 // Bağlantı testi (state.phase === 'test'): canlı ping, titreşim, dokunma alanı.
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PlayerInfo } from '@pocketplay/protocol';
-import { buzz, canVibrate, send, type Snap } from './session';
+import { buzz, canVibrate, getLastBuzz, onBuzz, send, type BuzzResult, type Snap } from './session';
 import { linkText } from './room';
 
 interface Ripple {
@@ -14,6 +14,8 @@ const pingLevel = (ms: number) => (ms < 60 ? 'ok' : ms < 150 ? 'warn' : 'danger'
 
 export function TestPad({ s, me }: { s: Snap; me: PlayerInfo }) {
   const [ripples, setRipples] = useState<Ripple[]>([]);
+  const [lastBuzz, setLastBuzz] = useState<BuzzResult | null>(getLastBuzz());
+  useEffect(() => onBuzz(setLastBuzz), []);
   const seq = useRef(0);
 
   const onTap = (e: PointerEvent) => {
@@ -46,7 +48,16 @@ export function TestPad({ s, me }: { s: Snap; me: PlayerInfo }) {
               Titreşimi dene
             </button>
           ) : (
-            <p class="hint small">Bu cihaz titreşimi desteklemiyor</p>
+            <p class="hint small">Bu tarayıcı titreşimi desteklemiyor (iPhone'da Safari desteklemez)</p>
+          )}
+          {canVibrate && lastBuzz && (
+            <p class={`hint small buzz-diag ${lastBuzz.ok ? 'ok' : 'bad'}`} role="status">
+              {lastBuzz.ok
+                ? 'Tarayıcı titreşimi kabul etti. Hissetmediysen telefon sessizde olabilir ya da sistem titreşimi kapalı olabilir.'
+                : lastBuzz.activated === false
+                  ? 'Tarayıcı reddetti: önce ekrana bir kez dokun.'
+                  : 'Tarayıcı titreşimi reddetti (tarayıcı ayarı ya da güç tasarrufu).'}
+            </p>
           )}
           {me.admin && (
             <>

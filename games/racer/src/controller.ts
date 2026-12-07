@@ -7,9 +7,10 @@ const pc = connectController();
 const pad = document.getElementById('pad')!;
 const hud = document.getElementById('hud')!;
 
+// Kısa titreşimler bazı motorlarda (ör. Samsung) hissedilmiyor; tekli basışlar en az 30 ms.
 const buzz = (ms: number | number[]) => {
   try {
-    navigator.vibrate?.(ms);
+    navigator.vibrate?.(typeof ms === 'number' ? Math.max(ms, 30) : ms);
   } catch {
     /* desteklenmiyor */
   }

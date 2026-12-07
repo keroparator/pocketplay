@@ -66,12 +66,36 @@ const session = {
   },
 };
 
-export function buzz(p: number | number[] = 12) {
+/** Kısa titreşimler bazı motorlarda (ör. Samsung) hissedilmiyor; en az bu süre. */
+const MIN_PULSE_MS = 30;
+
+export interface BuzzResult {
+  /** navigator.vibrate dönüşü: false = tarayıcı reddetti (dokunma yok, izin yok, destek yok). */
+  ok: boolean;
+  /** Sayfaya daha önce dokunuldu mu (Chrome titreşim için bunu ister). */
+  activated: boolean | null;
+  at: number;
+}
+let lastBuzz: BuzzResult | null = null;
+const buzzFns = new Set<(r: BuzzResult) => void>();
+export const onBuzz = (f: (r: BuzzResult) => void) => {
+  buzzFns.add(f);
+  return () => void buzzFns.delete(f);
+};
+export const getLastBuzz = () => lastBuzz;
+
+export function buzz(p: number | number[] = MIN_PULSE_MS): boolean {
+  const pattern = typeof p === 'number' ? Math.max(p, MIN_PULSE_MS) : p;
+  let ok = false;
   try {
-    navigator.vibrate?.(p);
+    ok = !!navigator.vibrate?.(pattern);
   } catch {
     /* desteklenmiyor */
   }
+  const ua = (navigator as any).userActivation;
+  lastBuzz = { ok, activated: ua ? !!ua.hasBeenActive : null, at: Date.now() };
+  buzzFns.forEach((f) => f(lastBuzz!));
+  return ok;
 }
 
 export const canVibrate = typeof navigator !== 'undefined' && 'vibrate' in navigator;

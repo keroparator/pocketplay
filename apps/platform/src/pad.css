@@ -916,3 +916,8 @@ body[data-phase='game'] .banner {
     opacity: 0.6;
   }
 }
+
+/* Test modu: titreşim tanısı */
+.buzz-diag { text-align: left; margin: 0; }
+.buzz-diag.ok { color: var(--ok); }
+.buzz-diag.bad { color: var(--warn); }

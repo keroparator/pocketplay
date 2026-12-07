@@ -298,7 +298,9 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
         const impact = -c.vy;
         c.y = ry;
         c.air = false;
-        c.vy = 0;
+        // Yolun o andaki dikey hızıyla in (0 verirsek iniş yokuşunda her karede yeniden havalanır).
+        const ryAhead = track.roadY(c.s + c.v * Math.cos(c.psi) * dt, c.d);
+        c.vy = clamp((ryAhead - ry) / dt, -30, 25);
         if (c.airT > 0.25 && impact > 6) {
           c.v *= 0.96;
           o.emit({ type: 'land', car: c, impact });

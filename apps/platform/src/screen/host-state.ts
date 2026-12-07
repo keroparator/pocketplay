@@ -110,7 +110,7 @@ const leaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 export const ordered = () => [...host.players.values()].sort((a, b) => a.joinedAt - b.joinedAt);
 export const connected = () => ordered().filter((p) => p.connected);
-const gamePlayers = (): GamePlayer[] => connected().map(({ id, name, color }) => ({ id, name, color }));
+const gamePlayers = (): GamePlayer[] => connected().map(({ id, name, color, admin }) => ({ id, name, color, admin }));
 
 function assignAdmin() {
   const first = connected()[0];

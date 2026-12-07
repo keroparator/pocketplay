@@ -17,7 +17,7 @@ export function GameFrame({ url, me }: { url: string; me: PlayerInfo }) {
       if (!m || typeof m !== 'object') return;
       if (m.pp === 'ready') {
         const p = meRef.current;
-        post({ pp: 'init', me: { id: p.id, name: p.name, color: p.color } });
+        post({ pp: 'init', me: { id: p.id, name: p.name, color: p.color, admin: p.admin } });
       } else if (m.pp === 'input') send({ t: 'gi', d: m.d }, true);
       else if (m.pp === 'send') send({ t: 'g', d: m.d });
     };

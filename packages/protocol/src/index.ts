@@ -110,6 +110,8 @@ export interface GamePlayer {
   id: string;
   name: string;
   color: string;
+  /** Odanın yöneticisi (ör. oyun içi seçimleri o yapar). */
+  admin?: boolean;
 }
 
 export type BridgeToScreenGame =

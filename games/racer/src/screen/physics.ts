@@ -95,6 +95,8 @@ export interface Car {
   pitch: number;
   /** Bot */
   skill: number;
+  /** Bot: yeni drifte başlamadan önce kalan bekleme (sn; BOT_DRIFT_EVERY). */
+  driftCd: number;
   lane: number;
   itemT: number;
   /** Son tur bildirimi gönderildi mi. */
@@ -114,7 +116,7 @@ export function createCar(p: { id: string; name: string; color: string }, bot: b
     respawn: 0, respawnS: 0, respawnDist: null, respawnV: 14, catchCd: 0, falling: false, ghost: 0, offT: 0,
     pos: new THREE.Vector3(), prevPos: new THREE.Vector3(), quat: new THREE.Quaternion(), prevQuat: new THREE.Quaternion(),
     up: new THREE.Vector3(0, 1, 0), pitch: 0,
-    skill: 1, lane: 0, itemT: 0, lastLap: false, scrape: 0,
+    skill: 1, driftCd: 0, lane: 0, itemT: 0, lastLap: false, scrape: 0,
   };
 }
 

@@ -5,7 +5,7 @@ import { MAX_SPEED, msOf, sDelta, type Car } from './physics';
 import type { Rockets } from './items';
 import type { Track } from './track';
 import {
-  BOT_DRIFT_K, BOT_DRIFT_START_V, BOT_PAD_LOOK, BOT_SHORTCUT_P, DRAFT_MAX, DRAFT_MIN, DRIFT_CHARGE, DRIFT_KEEP_SPEED, DRIFT_STEER_IN,
+  BOT_DRIFT_EVERY, BOT_DRIFT_K, BOT_DRIFT_START_V, BOT_PAD_LOOK, BOT_SHORTCUT_P, DRAFT_MAX, DRAFT_MIN, DRIFT_CHARGE, DRIFT_KEEP_SPEED, DRIFT_STEER_IN,
 } from './tuning';
 import { angDiff, clamp } from './util';
 
@@ -100,11 +100,17 @@ export function botThink(main: Track, c: Car, cars: Car[], rockets: Rockets, dt:
     ? false
     : c.drift
     ? !gapAhead && c.v > DRIFT_KEEP_SPEED + 2 && (c.driftT < DRIFT_CHARGE + 0.08 ? kNear > BOT_DRIFT_K * 0.3 : kHere > BOT_DRIFT_K)
-    : !gapAhead && kNear > BOT_DRIFT_K && c.v > BOT_DRIFT_START_V && c.turbo <= 0; // yavaşken ya da boost sürerken başlamaz (drift döngüsü)
+    : !gapAhead && kNear > BOT_DRIFT_K && c.v > BOT_DRIFT_START_V && c.turbo <= 0 && c.driftCd <= 0; // yavaşken, boost sürerken ya da yakın zamanda drift ettiyse başlamaz
+  c.driftCd = Math.max(0, c.driftCd - dt);
+  if (drift && !c.drift) c.driftCd = BOT_DRIFT_EVERY;
   if (drift) {
     c.inB = true;
     c.inS = (c.inS >= 0 ? 1 : -1) * Math.max(Math.abs(c.inS), DRIFT_STEER_IN + 0.1);
-  } else c.inB = slow && !toCut;
+  } else {
+    // Hız için fren drifte dönmesin (fren + yön = drift): frenlerken direksiyon eşiğin altında.
+    c.inB = slow && !toCut;
+    if (c.inB) c.inS = clamp(c.inS, -DRIFT_STEER_IN + 0.02, DRIFT_STEER_IN - 0.02);
+  }
   if (c.v < 4 && Math.abs(err) > 1.2) c.inB = false;
 
   // Eşya.

@@ -4,7 +4,9 @@
 // ---------------------------------------------------------------- tek boost
 /** Bütün hızlanmalar (drift, rüzgâr tüneli, hız şeridi, turbo eşyası, gruba geri dönüş) bu değeri kullanır. */
 export const BOOST_MUL = 1.25; // +%25 hız (plan.md)
-export const BOOST_TIME = 1.2; // sn; boost sürerken yenisi gelirse süre baştan başlar
+/** sn; boost sürerken yenisi gelirse süre baştan başlar. 1,2 sn kısa bulundu (CP1 geri bildirimi, 13 Aralık 2026);
+ *  2,5'te botlar zamanın ~%43–57'sinde boostlu (1,2'de ~%47), bot drift sıklığı BOT_DRIFT_EVERY ile sınırlı. */
+export const BOOST_TIME = 2.5;
 /** Boost sırasında hedef hıza çıkış ivmesi (m/s²); önceki turbo ile aynı. */
 export const BOOST_ACCEL = 28.6;
 
@@ -55,6 +57,9 @@ export const ITEM_NO_ROCKET_TIME = 20;
 export const BOT_DRIFT_K = 0.02;
 /** Bot drifte ancak bu hızın üstünde ve boost sürmüyorken başlar; geri konduktan sonra yavaş drift döngüsünü (art arda geri getirme) önler. */
 export const BOT_DRIFT_START_V = 18;
+/** Bot iki drift başlangıcı arasında en az bu kadar bekler (sn). Sınırsızken botlar her virajda drift ediyordu
+ *  (turda ~11 drift boostu; boost 2,2 sn'de zamanın ~%68'i boostlu); şimdi turda ~4. */
+export const BOT_DRIFT_EVERY = 5;
 
 // ---------------------------------------------------------------- zemin bölgeleri (Paket 9; track.ts `Zone`)
 // Hız şeridi ayrı sabit almaz: girişte bir kez standart boost (`giveBoost(c, 'pad')`).

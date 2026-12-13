@@ -32,7 +32,53 @@ export function pickColor(used: Iterable<string>, pref?: string | null): string 
   return [...free].sort((x, y) => colorDist(pref, x) - colorDist(pref, y))[0];
 }
 
-export type Phase = 'lobby' | 'menu' | 'game' | 'test';
+// ------------------------------------------------------------ ayarlar
+
+/** Grafik kalitesi; otomatik geçiş yok, yalnız ayarlardan elle. */
+export type GraphicsQuality = 'high' | 'low';
+
+/** Platform ayarları (ana ekran tarayıcısında saklanır, oyunlara SDK ile gider). */
+export interface Settings {
+  quality: GraphicsQuality;
+  sound: boolean;
+  /** Kapalıyken platform titreşimi yutar (oyunun bilmesi gerekmez). */
+  vibration: boolean;
+}
+
+export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({ quality: 'high', sound: true, vibration: true });
+
+/** Gelen değeri doğrular; eksik/bozuk alan varsayılana (ya da `base`e) düşer. */
+export function normalizeSettings(v: unknown, base: Readonly<Settings> = DEFAULT_SETTINGS): Settings {
+  const o = (v && typeof v === 'object' ? v : {}) as Partial<Record<keyof Settings, unknown>>;
+  return {
+    quality: o.quality === 'low' || o.quality === 'high' ? o.quality : base.quality,
+    sound: typeof o.sound === 'boolean' ? o.sound : base.sound,
+    vibration: typeof o.vibration === 'boolean' ? o.vibration : base.vibration,
+  };
+}
+
+/**
+ * Adres parametreleri: `quality=low|high`, `sound=0|1`, `vibration=0|1`. Platform oyun iframe'ini
+ * bunlarla açar (oyun ilk satırından doğru ayarı görür); doğrudan açılışta elle verilebilir.
+ */
+export function settingsFromQuery(q: URLSearchParams, base: Readonly<Settings> = DEFAULT_SETTINGS): Settings {
+  const bool = (k: string, d: boolean) => {
+    const v = q.get(k);
+    return v === '0' || v === 'false' || v === 'off' ? false : v === '1' || v === 'true' || v === 'on' ? true : d;
+  };
+  const ql = q.get('quality');
+  return {
+    quality: ql === 'low' || ql === 'high' ? ql : base.quality,
+    sound: bool('sound', base.sound),
+    vibration: bool('vibration', base.vibration),
+  };
+}
+
+export function settingsToQuery(s: Readonly<Settings>): string {
+  return `quality=${s.quality}&sound=${s.sound ? 1 : 0}&vibration=${s.vibration ? 1 : 0}`;
+}
+
+export type Phase = 'lobby' | 'menu' | 'game' | 'test' | 'settings';
 
 /** Oda kodu: 4 haneli rakam (PIN). */
 export const CODE_RE = /^\d{4}$/;
@@ -115,6 +161,8 @@ export type HostMsg =
       code: string;
       players: PlayerInfo[];
       menu?: { selected: number; games: Pick<GameEntry, 'id' | 'title' | 'available' | 'kind'>[] };
+      /** Platform ayarları (telefon titreşimi buna uyar). */
+      settings?: Settings;
       game?: { id: string; title: string };
       /** Oyun yönetici tarafından duraklatıldı (sistem menüsü açık). */
       paused?: boolean;
@@ -181,7 +229,9 @@ export interface GamePlayer {
 }
 
 export type BridgeToScreenGame =
-  | { pp: 'init'; players: GamePlayer[] }
+  | { pp: 'init'; players: GamePlayer[]; settings?: Settings }
+  /** Platform ayarları değişti. */
+  | { pp: 'settings'; settings: Settings }
   | { pp: 'players'; players: GamePlayer[] }
   /** Bir oyuncunun pad paketi (CtrlMsg 'pad' ile aynı alanlar). */
   | { pp: 'pad'; pid: string; s: number; n: number[]; e: number }

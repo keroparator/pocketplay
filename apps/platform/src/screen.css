@@ -480,6 +480,97 @@ ul {
   opacity: 0.4;
 }
 
+/* ---------------------------------------------------------------- ayarlar */
+
+.settings {
+  height: 100%;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: var(--s5);
+  padding: var(--s6) var(--s7);
+}
+.settings-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.settings-head h1 {
+  font-size: var(--fs-3xl);
+  font-weight: var(--w-bold);
+  line-height: 1.1;
+}
+.setting-list {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--s4);
+  width: min(100%, 64rem);
+  min-height: 0;
+}
+.setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s6);
+  padding: var(--s5) var(--s6);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  transition:
+    transform var(--t-med) var(--ease),
+    box-shadow var(--t-med) var(--ease);
+}
+.setting.sel {
+  border-color: transparent;
+  box-shadow: var(--glow);
+  transform: scale(1.02);
+}
+.setting-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+}
+.setting h2 {
+  font-size: var(--fs-2xl);
+  font-weight: var(--w-bold);
+  line-height: 1.15;
+}
+.setting p {
+  font-size: var(--fs-lg);
+  color: var(--muted);
+}
+/* İki değerli seçici: seçili değer dolu; odaktaki satırda vurgu renginde. */
+.seg {
+  display: flex;
+  gap: var(--s1);
+  padding: var(--s1);
+  background: var(--bg);
+  border-radius: var(--r-pill);
+}
+.seg-opt {
+  min-width: 6.5em;
+  padding: var(--s2) var(--s5);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xl);
+  font-weight: var(--w-bold);
+  color: var(--faint);
+  text-align: center;
+  transition:
+    background-color var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease);
+}
+.seg-opt.on {
+  background: var(--raised);
+  color: var(--text);
+}
+.setting.sel .seg-opt.on {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 /* ---------------------------------------------------------------- bağlantı testi */
 
 .test {

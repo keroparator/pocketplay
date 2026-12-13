@@ -1,12 +1,14 @@
 // Ana ekranın durumu ve ağ mantığı. Arayüzden bağımsız; bileşenler hooks.ts ile abone olur.
-// Akış: lobi → herkes hazır → menü → oyun (iframe) ya da bağlantı testi.
-// Ana ekran otoriterdir: oyuncu rengi (her renk tek kişide) burada çözülür.
+// Akış: lobi → herkes hazır → menü → oyun (iframe), bağlantı testi ya da ayarlar.
+// Ana ekran otoriterdir: oyuncu rengi (her renk tek kişide) ve ayarlar burada çözülür.
 import QRCode from 'qrcode';
 import { HostNet, type RoomInfo } from '@pocketplay/net';
 import {
+  DEFAULT_SETTINGS,
   MAX_PLAYERS,
   PLAYER_COLORS,
   nameKey,
+  normalizeSettings,
   pickColor,
   type CtrlMsg,
   type DeviceInfo,
@@ -17,6 +19,7 @@ import {
   type PadConfig,
   type Phase,
   type PlayerInfo,
+  type Settings,
 } from '@pocketplay/protocol';
 import { GAMES } from '../catalog';
 import { watchVersion } from '../version';
@@ -48,6 +51,25 @@ const PING_TEST_MS = 250;
 const PING_NORMAL_MS = 1000;
 const TOAST_MS = 2600;
 const STORE_KEY = 'pp.host';
+const SETTINGS_KEY = 'pp.settings';
+
+/** Ayarlar ekranının satırları (sıra ekrandaki sıra). Her ayarın iki değeri var: sol / sağ. */
+export const SETTING_ROWS = ['quality', 'sound', 'vibration'] as const;
+export type SettingKey = (typeof SETTING_ROWS)[number];
+/** Satırın [sol, sağ] değerleri. */
+export const SETTING_VALUES: { [K in SettingKey]: readonly [Settings[K], Settings[K]] } = {
+  quality: ['high', 'low'],
+  sound: [true, false],
+  vibration: [true, false],
+};
+
+function loadSettings(): Settings {
+  try {
+    return normalizeSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null'));
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
 
 // ------------------------------------------------------------------ abonelik
 
@@ -95,6 +117,10 @@ export const host = {
   paused: false,
   reconnecting: false,
   toast: null as { id: number; text: string } | null,
+  /** Platform ayarları (bu tarayıcıda saklanır). */
+  settings: loadSettings(),
+  /** Ayarlar ekranında seçili satır (SETTING_ROWS sırası). */
+  settingsRow: 0,
 };
 
 const live = new Map<string, Live>();
@@ -176,6 +202,7 @@ function stateFor(pid: string): HostMsg {
       selected: host.selected,
       games: GAMES.map(({ id, title, available, kind }) => ({ id, title, available, kind })),
     },
+    settings: host.settings,
     game: current ? { id: current.id, title: current.title } : undefined,
     paused: host.phase === 'game' && host.paused,
     pad: host.phase === 'game' ? (padCfg.get(pid) ?? padAll) : undefined,
@@ -426,7 +453,7 @@ function onCtrl(pid: string, m: CtrlMsg) {
       break;
     }
     case 'buzzall':
-      if (p.admin && host.phase === 'test') for (const q of connected()) net.send(q.id, { t: 'buzz', p: [80, 60, 80] });
+      if (p.admin && host.phase === 'test' && host.settings.vibration) for (const q of connected()) net.send(q.id, { t: 'buzz', p: [80, 60, 80] });
       break;
     case 'dev':
       if (m.info && typeof m.info === 'object') {
@@ -456,8 +483,39 @@ function checkStart() {
   host.starting = !!startTimer;
 }
 
+/** Ayarı değiştirir, saklar; telefonlara (titreşim) ve açık oyuna (SDK onSettings) iletir. */
+export function updateSettings(patch: Partial<Settings>) {
+  const next = normalizeSettings({ ...host.settings, ...patch });
+  if (JSON.stringify(next) === JSON.stringify(host.settings)) return;
+  host.settings = next;
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+  } catch {
+    /* depolama kapalı: bu oturumda geçerli */
+  }
+  host.frame?.settings(next);
+  changed();
+}
+
+/** Ayarlar ekranı: ↑↓ satır, ← sol değer, → sağ değer, A değiştir, B menüye dön. */
+function settingsNav(k: NavKey) {
+  const n = SETTING_ROWS.length;
+  const key = SETTING_ROWS[host.settingsRow];
+  const [left, right] = SETTING_VALUES[key];
+  if (k === 'up' || k === 'down') {
+    const r = Math.min(n - 1, Math.max(0, host.settingsRow + (k === 'up' ? -1 : 1)));
+    if (r === host.settingsRow) return;
+    host.settingsRow = r;
+    changed(false);
+  } else if (k === 'left') updateSettings({ [key]: left });
+  else if (k === 'right') updateSettings({ [key]: right });
+  else if (k === 'ok') updateSettings({ [key]: host.settings[key] === left ? right : left });
+  else if (k === 'back') setPhase('menu');
+}
+
 /** Yönetici kumandası (ortak kumanda: yön, A = ok, B = back) ya da klavye. Menü yatay raf. */
 export function nav(k: NavKey) {
+  if (host.phase === 'settings') return settingsNav(k);
   if (host.phase === 'menu') {
     const n = GAMES.length;
     if (k === 'left') host.selected = (host.selected - 1 + n) % n;
@@ -473,6 +531,10 @@ export function nav(k: NavKey) {
 function launch(g: GameEntry) {
   if (g.kind === 'tool') {
     if (g.id === 'test') setPhase('test');
+    else if (g.id === 'settings') {
+      host.settingsRow = 0;
+      setPhase('settings');
+    }
     return;
   }
   if (!g.available || !g.screenUrl) {
@@ -484,8 +546,9 @@ function launch(g: GameEntry) {
   padCfg.clear();
   padAll = undefined;
   host.paused = false;
-  host.frame = new GameFrame(g.screenUrl, {
+  host.frame = new GameFrame(g.screenUrl, host.settings, {
     players: gamePlayers,
+    settings: () => host.settings,
     setPad(to, cfg) {
       if (to === '*') {
         padAll = cfg;
@@ -497,6 +560,8 @@ function launch(g: GameEntry) {
       }
     },
     buzz(to, p) {
+      // Titreşim kapalıysa platform yutar; oyun bilmez (telefon da ayrıca yutar).
+      if (!host.settings.vibration) return;
       const m: HostMsg = { t: 'buzz', p: typeof p === 'number' ? [p] : p };
       if (to === '*') for (const q of connected()) net.send(q.id, m);
       else net.send(to, m);

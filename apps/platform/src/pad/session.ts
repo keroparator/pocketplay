@@ -84,7 +84,7 @@ export const onBuzz = (f: (r: BuzzResult) => void) => {
 };
 export const getLastBuzz = () => lastBuzz;
 
-/** Titreşim ayarı. Bütün titreşimler buzz()'dan geçer; kapalıyken yutulur (ayarlar menüsü bağlar). */
+/** Titreşim ayarı. Bütün titreşimler buzz()'dan geçer; kapalıyken yutulur (ana ekran ayarı, state ile gelir). */
 let vibration = true;
 export function setVibration(on: boolean) {
   vibration = on;
@@ -218,6 +218,7 @@ function stopNet() {
 }
 
 function onRoomState(m: RoomState) {
+  if (m.settings) setVibration(m.settings.vibration);
   const me = m.players.find((p) => p.id === snap.pid);
   if (me) {
     if (wantColor === me.color) {

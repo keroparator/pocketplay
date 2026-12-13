@@ -207,6 +207,9 @@ export async function runPlatform(browser, base, { phones: count = 3 } = {}) {
   await shot(admin.page, 'platform-9-pad-paused');
   await admin.page.locator('.sys-sheet .btn', { hasText: 'Devam' }).tap();
   check(await waitFor(() => racer(() => window.__racer.paused === false), 'devam').catch(() => false), 'Devam → oyun sürer');
+  // Kumandadaki duraklatma sayfası kapanmadan tekrar açma: eski sayfadaki düğmeye basılıp kaybolmasın
+  // (ana ekran yavaş çizerken — headless yazılım GPU'su — durum gecikmeli gelir).
+  await waitFor(async () => !(await admin.page.locator('.sys-sheet').isVisible()), 'kumandada duraklatma kapandı');
   await admin.page.locator('.sys').tap();
   await admin.page.locator('.sys-sheet .btn', { hasText: 'Menüye dön' }).tap();
   await waitFor(() => host.evaluate(() => document.body.dataset.phase === 'menu'), 'menüye dönüş');

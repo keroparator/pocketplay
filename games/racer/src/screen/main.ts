@@ -17,7 +17,7 @@ import {
 } from './physics';
 import { ItemBoxes, itemBand, pickItem, Rockets, rollItem } from './items';
 import { botThink } from './bots';
-import { CarView } from './car';
+import { CarView, fleet } from './car';
 import { INTRO_TIME, introShotAt, RaceCamera, type CamMode } from './camera';
 import { events, type RaceEventName } from './events';
 import { Podium } from './podium';
@@ -58,8 +58,12 @@ const canvas = document.getElementById('c') as HTMLCanvasElement;
 const gfx = new Gfx(canvas, Q, params.get('debug') === '1');
 const renderer = gfx.renderer;
 const scene = new THREE.Scene();
+fleet.attach(scene);
+fleet.setQuality(Q);
 const camera = new RaceCamera(innerWidth / innerHeight);
-const particles = new Particles(renderer.getPixelRatio());
+const particles = new Particles(1);
+particles.rate = Q.particles;
+gfx.onResize.push((_w, h) => particles.setViewport(h));
 scene.add(particles.points);
 const mechFx = new MechFx(particles);
 scene.add(mechFx.wind);
@@ -431,7 +435,7 @@ function onPhys(e: PhysEvent) {
     hud.toast(`${c.name} düştü!`, c.color);
     syncOne(c.id, true);
   } else if (e.type === 'scrape') {
-    particles.burst(c.pos.clone().setY(c.pos.y + 0.6), 0xffd35a, 6, 7, 0.35, 0.3, 0.8);
+    particles.sparkBurst(c.pos.clone().setY(c.pos.y + 0.6), 0xffc04a, 8, 9, 0.7);
   }
 }
 
@@ -702,6 +706,8 @@ sdk.onSettings((s, prev) => {
   if (s.quality === prev.quality) return;
   Q = qualityProfile(s.quality);
   gfx.setQuality(Q);
+  fleet.setQuality(Q);
+  particles.rate = Q.particles;
   cur?.world.setQuality(Q);
 });
 
@@ -737,19 +743,10 @@ function render(dt: number) {
   for (const v of views.values()) v.update(alpha, dt, time);
   cur.boxes.render(time);
   cur.rockets.render(alpha, time);
-  // Toz: yerdeki hızlı araçların arkasından.
-  const dust = cur.track.def.env.dust;
-  for (const v of views.values()) {
-    const c = v.car;
-    if (c.air || c.respawn > 0 || Math.abs(c.v) < 9 || !v.root.visible) continue;
-    const drift = c.drift;
-    if (Math.random() < (drift ? 0.9 : 0.35) * dt * 60) {
-      const p = v.root.position;
-      const yaw = Math.atan2(c.pos.z - c.prevPos.z, c.pos.x - c.prevPos.x);
-      particles.emit(p.x - Math.cos(yaw) * 1.8 + (Math.random() - 0.5), p.y + 0.3, p.z - Math.sin(yaw) * 1.8 + (Math.random() - 0.5), (Math.random() - 0.5) * 2, 0.8 + Math.random(), (Math.random() - 0.5) * 2, dust, drift ? 0.9 : 0.6, 0.6, { grow: 2.4, drag: 1.5, alpha: 0.45 });
-    }
-  }
-  mechFx.update(dt, cars, (c) => views.get(c.id)!.root);
+  // Toz ve su sıçraması (fx.ts), drift kıvılcımı/rüzgâr/boost.
+  const rootOf = (c: Car) => views.get(c.id)!.root;
+  mechFx.surface(dt, cars, rootOf, cur.track.def.env.dust, cur.world.waterAt);
+  mechFx.update(dt, cars, rootOf);
   for (const r of cur.rockets.list) particles.emit(r.view.position.x, r.view.position.y, r.view.position.z, 0, 0.5, 0, 0xdedad2, 0.7, 0.6, { grow: 2.5 });
   particles.update(dt);
 

@@ -1,13 +1,22 @@
-// Parçacıklar: toz, patlama, kıvılcım, iniş halkası. Tek Points nesnesi, sabit havuz.
-// MechFx: drift kıvılcımı, rüzgâr çizgileri ve boost patlaması (araç durumundan okunur).
+// Parçacıklar (plan #20): toz (kabaran, iki tonlu), damla (su sıçraması), parıltı. Tek Points, sabit
+// havuz. Kıvılcımlar ayrı: hıza göre uzayan keskin çizgiler (Sparks, tek örnekli çizim).
+// MechFx: drift kıvılcımı, rüzgâr çizgileri, boost patlaması, toz ve su sıçraması (araç durumundan).
 import * as THREE from 'three';
 import type { Car } from './physics';
 import { DRAFT_TIME, DRIFT_CHARGE } from './tuning';
+import { EXHAUSTS, REAR_CONTACTS } from './car';
 
 const MAX = 1200;
 
+/** Parçacık biçimi: 0 kabaran toz/duman (sert kenarlı, iki tonlu), 1 damla/kırıntı (sert disk), 2 parıltı (yıldız). */
+export type PKind = 0 | 1 | 2;
+
 export class Particles {
   points: THREE.Points;
+  /** Keskin kıvılcımlar (hıza göre uzayan ince çizgiler); points'in çocuğu olarak çizilir. */
+  sparks = new Sparks();
+  /** Yayma oranı çarpanı (kalite). */
+  rate = 1;
   private pos = new Float32Array(MAX * 3);
   private vel = new Float32Array(MAX * 3);
   private col = new Float32Array(MAX * 3);
@@ -16,11 +25,13 @@ export class Particles {
   private max = new Float32Array(MAX);
   private grow = new Float32Array(MAX);
   private alpha = new Float32Array(MAX);
+  private kind = new Float32Array(MAX);
   private drag = new Float32Array(MAX);
   private grav = new Float32Array(MAX);
   private amax = new Float32Array(MAX);
   private next = 0;
   private c = new THREE.Color();
+  private mat: THREE.ShaderMaterial;
 
   constructor(pixelRatio: number) {
     const g = new THREE.BufferGeometry();
@@ -28,45 +39,69 @@ export class Particles {
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
     g.setAttribute('size', new THREE.BufferAttribute(this.size, 1));
     g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1));
-    const m = new THREE.ShaderMaterial({
+    g.setAttribute('kind', new THREE.BufferAttribute(this.kind, 1));
+    this.mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       uniforms: { scale: { value: 600 * pixelRatio } },
       vertexShader: `
-        attribute float size; attribute float alpha; attribute vec3 color;
-        varying vec3 vC; varying float vA;
+        attribute float size; attribute float alpha; attribute vec3 color; attribute float kind;
+        varying vec3 vC; varying float vA; varying float vK;
         uniform float scale;
         void main(){
-          vC = color; vA = alpha;
+          vC = color; vA = alpha; vK = kind;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_PointSize = alpha > 0.0 ? size * scale / -mv.z : 0.0;
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: `
-        varying vec3 vC; varying float vA;
+        varying vec3 vC; varying float vA; varying float vK;
         void main(){
           vec2 d = gl_PointCoord - 0.5;
-          float r = dot(d, d);
-          if (r > 0.25) discard;
-          gl_FragColor = vec4(vC, vA * smoothstep(0.25, 0.12, r));
+          float r = length(d);
+          vec3 c = vC;
+          float a = vA;
+          if (vK < 0.5) {
+            // Toz: sert kenarlı kabarık top, sağ-alt yarısı bir ton koyu (çizgi film hacmi).
+            if (r > 0.5) discard;
+            a *= smoothstep(0.5, 0.44, r);
+            c *= (d.x + d.y > 0.08) ? 0.82 : 1.0;
+          } else if (vK < 1.5) {
+            // Damla: sert disk, sol üstte küçük parlak nokta.
+            if (r > 0.5) discard;
+            if (length(d + vec2(0.16, 0.16)) < 0.12) c = mix(c, vec3(1.0), 0.7);
+          } else {
+            // Parıltı: dört köşeli yıldız, merkez beyaz.
+            float ax = abs(d.x), ay = abs(d.y);
+            if (ax + ay > 0.5 || (min(ax, ay) > 0.07 && ax + ay > 0.2)) discard;
+            c = mix(c, vec3(1.6), smoothstep(0.18, 0.0, ax + ay));
+          }
+          gl_FragColor = vec4(c, a);
           #include <colorspace_fragment>
         }`,
     });
-    this.points = new THREE.Points(g, m);
+    this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
+    this.points.add(this.sparks.mesh);
+  }
+
+  /** Çizim tamponu yüksekliğine göre nokta boyu ölçeği (iç çözünürlük değişince). */
+  setViewport(bufferHeight: number) {
+    this.mat.uniforms.scale.value = bufferHeight * 0.85;
+    this.sparks.setViewport(bufferHeight);
   }
 
   emit(
     x: number, y: number, z: number,
     vx: number, vy: number, vz: number,
     color: number, size: number, life: number,
-    o: { grow?: number; drag?: number; grav?: number; alpha?: number } = {},
+    o: { grow?: number; drag?: number; grav?: number; alpha?: number; kind?: PKind; hdr?: number } = {},
   ) {
     const i = this.next;
     this.next = (this.next + 1) % MAX;
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
-    this.c.setHex(color);
+    this.c.setHex(color).multiplyScalar(o.hdr ?? 1);
     this.col[i * 3] = this.c.r; this.col[i * 3 + 1] = this.c.g; this.col[i * 3 + 2] = this.c.b;
     this.size[i] = size;
     this.life[i] = life;
@@ -75,22 +110,47 @@ export class Particles {
     this.drag[i] = o.drag ?? 2;
     this.grav[i] = o.grav ?? 0;
     this.amax[i] = o.alpha ?? 0.7;
+    this.kind[i] = o.kind ?? 0;
   }
 
-  burst(p: THREE.Vector3, color: number, n: number, speed: number, size: number, life = 0.7, up = 0.5) {
+  burst(p: THREE.Vector3, color: number, n: number, speed: number, size: number, life = 0.7, up = 0.5, kind: PKind = 0) {
     for (let k = 0; k < n; k++) {
       const a = Math.random() * Math.PI * 2;
       const e = (Math.random() - 0.2) * up;
       const v = speed * (0.35 + Math.random() * 0.65);
-      this.emit(p.x, p.y, p.z, Math.cos(a) * v, Math.abs(e) * v + Math.random() * speed * 0.3, Math.sin(a) * v, color, size * (0.6 + Math.random() * 0.8), life * (0.6 + Math.random() * 0.6), { drag: 3, grav: -4 });
+      this.emit(p.x, p.y, p.z, Math.cos(a) * v, Math.abs(e) * v + Math.random() * speed * 0.3, Math.sin(a) * v, color, size * (0.6 + Math.random() * 0.8), life * (0.6 + Math.random() * 0.6), { drag: 3, grav: -4, kind, alpha: kind ? 1 : 0.7 });
+    }
+  }
+
+  /** Keskin kıvılcım patlaması (çarpma, sürtme, patlama). */
+  sparkBurst(p: THREE.Vector3, color: number, n: number, speed: number, up = 0.6) {
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = speed * (0.4 + Math.random() * 0.6);
+      this.sparks.emit(p.x, p.y, p.z, Math.cos(a) * v, (0.3 + Math.random()) * up * speed, Math.sin(a) * v, color, 0.25 + Math.random() * 0.25);
+    }
+  }
+
+  /** Su sıçraması: beyaz ve açık mavi damlalar yukarı, yere düşer; yüzeyde köpük halkası. */
+  splash(p: THREE.Vector3, foam = 0xffffff, water = 0x9be3f2) {
+    const n = Math.round(34 * this.rate);
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = 2 + Math.random() * 5;
+      this.emit(p.x, p.y + 0.2, p.z, Math.cos(a) * v, 6 + Math.random() * 7, Math.sin(a) * v, k % 3 ? foam : water, 0.32 + Math.random() * 0.3, 0.7 + Math.random() * 0.4, { drag: 0.8, grav: -22, kind: 1, alpha: 1, grow: 1 });
+    }
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * Math.PI * 2;
+      this.emit(p.x + Math.cos(a) * 1.2, p.y + 0.15, p.z + Math.sin(a) * 1.2, Math.cos(a) * 3, 0.6, Math.sin(a) * 3, foam, 1.1, 0.8, { drag: 3, grow: 2.2, alpha: 0.85 });
     }
   }
 
   explosion(p: THREE.Vector3) {
-    this.burst(p, 0xffd35a, 18, 14, 1.3, 0.45, 1.2);
-    this.burst(p, 0xff7a2e, 22, 10, 1.7, 0.7, 1.0);
+    this.burst(p, 0xffd35a, 14, 14, 1.3, 0.45, 1.2);
+    this.burst(p, 0xff7a2e, 18, 10, 1.7, 0.7, 1.0);
+    this.sparkBurst(p, 0xffc04a, 26, 18, 0.8);
     for (let k = 0; k < 12; k++) {
-      this.emit(p.x + (Math.random() - 0.5) * 2, p.y + Math.random(), p.z + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 4, 2 + Math.random() * 3, (Math.random() - 0.5) * 4, 0x8a8580, 2.0, 1.2, { grow: 2, drag: 1.2, alpha: 0.6 });
+      this.emit(p.x + (Math.random() - 0.5) * 2, p.y + Math.random(), p.z + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 4, 2 + Math.random() * 3, (Math.random() - 0.5) * 4, k % 2 ? 0x8a8580 : 0x6e6a66, 2.0, 1.2, { grow: 2, drag: 1.2, alpha: 0.75 });
     }
   }
 
@@ -111,20 +171,122 @@ export class Particles {
       this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt;
       this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
       this.size[i] *= 1 + (this.grow[i] - 1) * dt;
-      this.alpha[i] = Math.min(1, t * 1.6) * this.amax[i];
+      // Toz önce kabarır (hızlı belirir), sonra söner; damla/parıltı sonda söner.
+      const rise = this.kind[i] === 0 ? Math.min(1, (1 - t) * 7) : 1;
+      this.alpha[i] = Math.min(1, t * 1.6) * rise * this.amax[i];
     }
     const g = this.points.geometry;
     g.attributes.position.needsUpdate = true;
     g.attributes.size.needsUpdate = true;
     g.attributes.alpha.needsUpdate = true;
     g.attributes.color.needsUpdate = true;
+    g.attributes.kind.needsUpdate = true;
+    this.sparks.update(dt);
+  }
+}
+
+const SPARKS = 480;
+
+/**
+ * Kıvılcım: hız yönünde uzayan ince parlak çizgi (örnekli dörtgen, tek çizim). Uç = konum,
+ * kuyruk = konum − hız × k; genişlik görüş uzayında. Toplamalı karışım + HDR renk (bloom'da parlar).
+ */
+export class Sparks {
+  mesh: THREE.Mesh;
+  private pos = new Float32Array(SPARKS * 3);
+  private vel = new Float32Array(SPARKS * 3);
+  private col = new Float32Array(SPARKS * 3);
+  private life = new Float32Array(SPARKS);
+  private max = new Float32Array(SPARKS);
+  private lf = new Float32Array(SPARKS);
+  private next = 0;
+  private c = new THREE.Color();
+  private mat: THREE.ShaderMaterial;
+
+  constructor() {
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 0, 1, 0, 1, 1, 0], 3));
+    g.setIndex([0, 1, 2, 1, 3, 2]);
+    g.setAttribute('iPos', new THREE.InstancedBufferAttribute(this.pos, 3));
+    g.setAttribute('iVel', new THREE.InstancedBufferAttribute(this.vel, 3));
+    g.setAttribute('iCol', new THREE.InstancedBufferAttribute(this.col, 3));
+    g.setAttribute('iLife', new THREE.InstancedBufferAttribute(this.lf, 1));
+    g.instanceCount = SPARKS;
+    this.mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: { px: { value: 1 / 720 } },
+      vertexShader: `
+        attribute vec3 iPos; attribute vec3 iVel; attribute vec3 iCol; attribute float iLife;
+        uniform float px;
+        varying vec3 vC; varying float vA; varying float vY;
+        void main(){
+          vC = iCol; vA = iLife; vY = position.y;
+          vec4 head = viewMatrix * vec4(iPos, 1.0);
+          vec4 tail = viewMatrix * vec4(iPos - iVel * 0.06, 1.0);
+          vec3 dir = head.xyz - tail.xyz;
+          if (dot(dir, dir) < 1e-6) dir = vec3(0.0, 1.0, 0.0);
+          vec3 side = normalize(cross(normalize(dir), vec3(0.0, 0.0, 1.0)));
+          vec4 p = mix(tail, head, position.x);
+          // Ekranda en az ~2 px kalınlık (uzakta kaybolmasın), ömrüyle incelir.
+          float w = max(0.05, -p.z * px * 2.4) * (0.5 + 0.5 * iLife);
+          p.xyz += side * position.y * w * step(0.001, iLife);
+          gl_Position = projectionMatrix * p;
+        }`,
+      fragmentShader: `
+        varying vec3 vC; varying float vA; varying float vY;
+        void main(){
+          float edge = 1.0 - vY * vY;
+          gl_FragColor = vec4(mix(vC, vec3(1.6), edge * edge * 0.18) * edge, vA);
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.mesh = new THREE.Mesh(g, this.mat);
+    this.mesh.frustumCulled = false;
+  }
+
+  setViewport(bufferHeight: number) {
+    this.mat.uniforms.px.value = 1 / Math.max(240, bufferHeight);
+  }
+
+  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, color: number, life: number, hdr = 2.4) {
+    const i = this.next;
+    this.next = (i + 1) % SPARKS;
+    this.pos.set([x, y, z], i * 3);
+    this.vel.set([vx, vy, vz], i * 3);
+    this.c.setHex(color).multiplyScalar(hdr);
+    this.col.set([this.c.r, this.c.g, this.c.b], i * 3);
+    this.life[i] = this.max[i] = life;
+  }
+
+  update(dt: number) {
+    const drag = Math.exp(-1.6 * dt);
+    for (let i = 0; i < SPARKS; i++) {
+      if (this.life[i] <= 0) {
+        this.lf[i] = 0;
+        continue;
+      }
+      this.life[i] -= dt;
+      const o = i * 3;
+      this.vel[o] *= drag;
+      this.vel[o + 1] = this.vel[o + 1] * drag - 20 * dt;
+      this.vel[o + 2] *= drag;
+      this.pos[o] += this.vel[o] * dt;
+      this.pos[o + 1] += this.vel[o + 1] * dt;
+      this.pos[o + 2] += this.vel[o + 2] * dt;
+      this.lf[i] = Math.max(0, this.life[i] / this.max[i]);
+    }
+    const g = this.mesh.geometry;
+    for (const n of ['iPos', 'iVel', 'iCol', 'iLife']) g.attributes[n].needsUpdate = true;
   }
 }
 
 // ------------------------------------------------------------------ mekanik efektleri
 /** Boost rengi: alev (car.ts), boost patlaması ve dolmuş drift kıvılcımı aynı renk ("şimdi bırakırsam boost"). */
 export const BOOST_COLOR = 0x7ff3ff;
-const SPARK_COLOR = 0xffa34d;
+const SPARK_COLOR = 0xff8a2a;
 const WIND_MAX = 96;
 const WIND_LIFE = 0.32;
 
@@ -151,6 +313,8 @@ export class MechFx {
   private sc = new THREE.Vector3();
   private fwd = new THREE.Vector3();
   private side = new THREE.Vector3();
+  private dark = new THREE.Color();
+  private dry = new WeakMap<Car, boolean>();
 
   constructor(private particles: Particles) {
     this.wind = new THREE.InstancedMesh(
@@ -167,29 +331,41 @@ export class MechFx {
     const P = this.particles;
     for (const c of cars) {
       const r = root(c);
-      // Boost başlangıcı: her kaynakta aynı patlama.
+      // Boost başlangıcı: her kaynakta aynı patlama (egzozlardan boost renginde halka + parıltı).
       if (c.boostSeq !== (this.seen.get(c) ?? 0)) {
         this.seen.set(c, c.boostSeq);
-        if (r.visible) P.burst(r.position, BOOST_COLOR, 14, 8, 0.8);
+        if (r.visible) {
+          for (const e of EXHAUSTS) {
+            this.v.set(...e).applyMatrix4(r.matrix);
+            P.burst(this.v, BOOST_COLOR, 8, 7, 0.75, 0.55, 0.6, 2);
+          }
+          P.burst(r.position, BOOST_COLOR, 8, 9, 1.1, 0.5, 0.4);
+        }
       }
       if (!r.visible || c.respawn > 0) continue;
       this.fwd.set(1, 0, 0).applyQuaternion(r.quaternion);
       this.side.set(0, 0, 1).applyQuaternion(r.quaternion);
       const p = r.position;
-      // Drift kıvılcımı: arka tekerleklerden; DRIFT_CHARGE dolunca büyük, yoğun ve boost renginde (tek eşik).
+      // Drift kıvılcımı: arka tekerlek temasından keskin çizgiler; DRIFT_CHARGE dolunca yoğun ve
+      // boost renginde (tek eşik: "şimdi bırakırsam boost").
       if (c.drift && !c.air) {
         const ready = c.driftT >= DRIFT_CHARGE;
-        const n = Math.floor((ready ? 110 : 24) * dt + Math.random());
+        const n = Math.floor((ready ? 150 : 55) * P.rate * dt + Math.random());
         for (let k = 0; k < n; k++) {
-          const sgn = k % 2 ? 1 : -1;
-          const back = 3 + Math.random() * 4;
-          const out = (1 + Math.random() * 3) * sgn;
-          P.emit(
-            p.x - this.fwd.x * 1.1 + this.side.x * 0.98 * sgn, p.y + 0.25, p.z - this.fwd.z * 1.1 + this.side.z * 0.98 * sgn,
-            -this.fwd.x * back + this.side.x * out, 2 + Math.random() * 3, -this.fwd.z * back + this.side.z * out,
-            ready ? BOOST_COLOR : SPARK_COLOR, ready ? 0.42 : 0.26, ready ? 0.34 : 0.22,
-            { grow: 0.4, drag: 2.5, grav: -14, alpha: 1 },
+          const w = REAR_CONTACTS[k % 2];
+          const sgn = Math.sign(w[2]);
+          const back = 5 + Math.random() * 8;
+          const out = (2 + Math.random() * 5) * sgn;
+          P.sparks.emit(
+            p.x + this.fwd.x * w[0] + this.side.x * w[2], p.y + 0.12, p.z + this.fwd.z * w[0] + this.side.z * w[2],
+            -this.fwd.x * back + this.side.x * out + (Math.random() - 0.5) * 2, 3 + Math.random() * 5, -this.fwd.z * back + this.side.z * out + (Math.random() - 0.5) * 2,
+            ready ? BOOST_COLOR : SPARK_COLOR, (ready ? 0.36 : 0.26) + Math.random() * 0.14, ready ? 1.9 : 1.7,
           );
+        }
+        // Dolunca tekerlek başında küçük yıldız parıltıları.
+        if (ready && Math.random() < 14 * dt) {
+          const w = REAR_CONTACTS[Math.random() < 0.5 ? 0 : 1];
+          P.emit(p.x + this.fwd.x * w[0] + this.side.x * w[2], p.y + 0.35, p.z + this.fwd.z * w[0] + this.side.z * w[2], 0, 1, 0, BOOST_COLOR, 0.9, 0.18, { kind: 2, alpha: 1, grow: 0.5, hdr: 1.8 });
         }
       }
       // Rüzgâr çizgileri: tünel doldukça sıklaşır ve uzar.
@@ -232,6 +408,31 @@ export class MechFx {
     this.streaks = this.streaks.filter((s) => s.life > 0);
     this.wind.count = i;
     this.wind.instanceMatrix.needsUpdate = true;
+  }
+
+  /**
+   * Zemin efektleri: yerdeki hızlı araçların arkasından iki tonlu toz (driftte yoğun), suya
+   * girişte sıçrama. waterAt: dünyanın su yüzeyi sorgusu.
+   */
+  surface(dt: number, cars: Car[], root: (c: Car) => THREE.Object3D, dust: number, waterAt: (x: number, z: number) => number | null) {
+    const P = this.particles;
+    const dark = this.dark.setHex(dust).multiplyScalar(0.8).getHex();
+    for (const c of cars) {
+      const r = root(c);
+      const p = r.position;
+      // Su: yüzeyin üstünden altına geçişte bir kez.
+      const wy = waterAt(p.x, p.z);
+      const above = wy == null || p.y > wy + 0.2;
+      if (wy != null && !above && this.dry.get(c) !== false) P.splash(this.v.set(p.x, wy, p.z));
+      this.dry.set(c, above);
+      if (c.air || c.respawn > 0 || Math.abs(c.v) < 9 || !r.visible) continue;
+      const drift = c.drift;
+      if (Math.random() < (drift ? 0.9 : 0.35) * P.rate * dt * 60) {
+        const yaw = Math.atan2(c.pos.z - c.prevPos.z, c.pos.x - c.prevPos.x);
+        const col = Math.random() < 0.5 ? dust : dark;
+        P.emit(p.x - Math.cos(yaw) * 1.9 + (Math.random() - 0.5), p.y + 0.35, p.z - Math.sin(yaw) * 1.9 + (Math.random() - 0.5), (Math.random() - 0.5) * 2, 0.8 + Math.random(), (Math.random() - 0.5) * 2, col, drift ? 0.95 : 0.65, 0.65, { grow: 2.4, drag: 1.5, alpha: 0.6 });
+      }
+    }
   }
 
   reset() {

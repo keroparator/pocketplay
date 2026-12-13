@@ -60,8 +60,9 @@ export const BOT_DRIFT_K = 0.02;
 export const MUD_SPEED = 0.6;
 /** Çamurda hız sınırının üstündeyken yavaşlama (m/s²; normal yolda 14). Tahmin. */
 export const MUD_DECEL = 24;
-/** Buzda tutunma (normal 9, drift 2.6): düşük → direksiyon verince arka kendiliğinden kayar. Tahmin. */
-export const ICE_GRIP = 1.7;
+/** Buzda tutunma (normal 9, drift 2.6): düşük → direksiyon verince arka kendiliğinden kayar. 1.7'de kayma
+ *  ~0,6–0,7 rad (35°+) ve duvara sürtme çoktu; 3.0'da keskin buzlu virajda ~0,4 rad, frensiz sürüş duvarsız (Paket 9b ölçümü). */
+export const ICE_GRIP = 3.0;
 /** Buzda dönüş keskinliği çarpanı (kayarken burun daha çok döner). Tahmin. */
 export const ICE_TURN = 1.2;
 /** Buzda kaymadan gelen hız kaybı (normal 0.7): buz hızı korur. Tahmin. */

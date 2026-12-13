@@ -94,7 +94,7 @@ export function clouds(b: Biome, bounds: Bounds) {
   return group;
 }
 
-function peakGeo(seed: number, color: THREE.Color, snow?: number) {
+function peakGeo(seed: number, color: THREE.Color, snow?: number, snowLine = 0.92) {
   const g = new THREE.ConeGeometry(1, 1.3, 7, 2).translate(0, 0.65, 0).toNonIndexed();
   const p = g.attributes.position as THREE.BufferAttribute;
   for (let i = 0; i < p.count; i++) {
@@ -110,7 +110,7 @@ function peakGeo(seed: number, color: THREE.Color, snow?: number) {
   // Yüz başına renk (köşe üçlüsü): zirveye yakın yüzler karlı.
   for (let i = 0; i < p.count; i += 3) {
     const ym = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3;
-    const c = sn && ym > 0.92 ? sn : ym < 0.3 ? dark : color;
+    const c = sn && ym > snowLine ? sn : ym < 0.3 ? dark : color;
     for (let k = 0; k < 3; k++) col.set([c.r, c.g, c.b], (i + k) * 3);
   }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -134,7 +134,7 @@ export function mountains(b: Biome, bounds: Bounds, margin: number) {
       items.push({ x: cx + Math.cos(a) * rr, z: cz + Math.sin(a) * rr, y: bounds.minY - 12, s, sy, ry: r() * 6 });
     }
     const col = new THREE.Color(L.color);
-    const geo = cfg.kind === 'mesa' ? mesaBands(col) : cfg.kind === 'city' ? towersGeo(li * 7, col) : peakGeo(li * 11, col, cfg.snow);
+    const geo = cfg.kind === 'mesa' ? mesaBands(col) : cfg.kind === 'city' ? towersGeo(li * 7, col) : peakGeo(li * 11, col, cfg.snow, cfg.snowLine);
     // Uzak katman ışıktan daha az etkilenir (gölge yüzü sise gömülmüş gibi açık kalır).
     const lift = 0.18 + li * 0.2;
     const m = toon({ vertexColors: true, flat: true, emissive: col.clone().multiplyScalar(lift), color: new THREE.Color(1, 1, 1).multiplyScalar(1 - lift * 0.6) });

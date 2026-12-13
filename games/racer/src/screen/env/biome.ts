@@ -50,6 +50,8 @@ export interface Biome {
     layers: { color: number; count: number; height: number; dist: number }[];
     /** Zirve karı (peak). */
     snow?: number;
+    /** Kar çizgisi: zirve yüksekliğinin bu kesrinden yukarısı karlı (peak; varsayılan 0.92 ≈ yalnız tepe). */
+    snowLine?: number;
   };
 
   // ------------------------------------------------ su ve bitki

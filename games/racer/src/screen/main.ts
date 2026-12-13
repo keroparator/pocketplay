@@ -10,7 +10,7 @@ import type { ItemKind, PadState, RacePhase, ScreenMsg, TrackInfo } from '../pro
 import { Track, type TrackDef } from './track';
 import { city } from './tracks/city';
 import { forest } from './tracks/forest';
-import { desert } from './tracks/desert';
+import { snow } from './tracks/snow';
 import { buildWorld, type World } from './world';
 import * as TUNING from './tuning';
 import {
@@ -38,9 +38,8 @@ const params = new URLSearchParams(location.search);
 const sdk = connectScreen();
 /** Grafik kalitesi: platform ayarı (SDK), doğrudan açılışta ?quality=low. Oyun içinde değişirse uygulanır. */
 let Q: Quality = qualityProfile(sdk.settings().quality);
-/** Pist listesi (menü sırası). Paket 9: şehir yeni; orman (`forest` kimliğini yeni orman alacak) ve karlı sonra,
- *  eski Çam Vadisi/Kızıl Kanyon en sonunda kalkacak. Kupa yarış sayısı min(3, pist sayısı). */
-const DEFS: TrackDef[] = [city, forest, desert];
+/** Pist listesi (menü sırası): şehir, orman, karlı (Paket 9). Kupa yarış sayısı min(3, pist sayısı). */
+const DEFS: TrackDef[] = [city, forest, snow];
 const TRACKS: TrackInfo[] = DEFS.map((d) => d.info);
 const COUNTDOWN = 3;
 const FINISH_GRACE = 20;

@@ -15,6 +15,10 @@ export interface GameFrameHandlers {
   setPad(to: string, cfg: PadConfig): void;
   buzz(to: string, p: number | number[]): void;
   end(results: unknown): void;
+  /** Ana ekranda kullanıcı etkileşimi oldu mu (ses başlatılabilir mi). */
+  audio(): boolean;
+  /** Oyun çerçevesinde ilk etkileşim (tıklama iframe'e düştü). */
+  gesture(): void;
 }
 
 export class GameFrame {
@@ -23,10 +27,11 @@ export class GameFrame {
     if (e.source !== this.el.contentWindow) return;
     const m = e.data as BridgeFromScreenGame;
     if (!m || typeof m !== 'object') return;
-    if (m.pp === 'ready') this.post({ pp: 'init', players: this.h.players(), settings: this.h.settings() });
+    if (m.pp === 'ready') this.post({ pp: 'init', players: this.h.players(), settings: this.h.settings(), audio: this.h.audio() });
     else if (m.pp === 'setpad' && typeof m.to === 'string' && m.cfg && typeof m.cfg === 'object') this.h.setPad(m.to, m.cfg);
     else if (m.pp === 'buzz' && typeof m.to === 'string') this.h.buzz(m.to, m.p);
     else if (m.pp === 'end') this.h.end(m.results);
+    else if (m.pp === 'gesture') this.h.gesture();
   };
 
   /** settings: açılıştaki ayarlar adres parametresi olarak da gider (oyun ilk satırından okur). */
@@ -52,6 +57,10 @@ export class GameFrame {
   }
   settings(s: Settings) {
     this.post({ pp: 'settings', settings: s });
+  }
+  /** Ana ekranda ilk etkileşim oldu: oyun sesini başlatabilir. */
+  audio() {
+    this.post({ pp: 'audio' });
   }
   players(list: GamePlayer[]) {
     this.post({ pp: 'players', players: list });

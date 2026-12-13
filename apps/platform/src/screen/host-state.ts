@@ -121,6 +121,8 @@ export const host = {
   settings: loadSettings(),
   /** Ayarlar ekranında seçili satır (SETTING_ROWS sırası). */
   settingsRow: 0,
+  /** Ana ekranda kullanıcı etkileşimi oldu mu (tarayıcı ancak sonra ses çalar; screen/sound.ts). */
+  audioUnlocked: false,
 };
 
 const live = new Map<string, Live>();
@@ -483,6 +485,14 @@ function checkStart() {
   host.starting = !!startTimer;
 }
 
+/** Ana ekranda (ya da oyun çerçevesinde) ilk tıklama/tuş: ses açılabilir; açık oyuna da bildirilir. */
+export function audioGesture() {
+  if (host.audioUnlocked) return;
+  host.audioUnlocked = true;
+  host.frame?.audio();
+  changed(false);
+}
+
 /** Ayarı değiştirir, saklar; telefonlara (titreşim) ve açık oyuna (SDK onSettings) iletir. */
 export function updateSettings(patch: Partial<Settings>) {
   const next = normalizeSettings({ ...host.settings, ...patch });
@@ -567,6 +577,8 @@ function launch(g: GameEntry) {
       else net.send(to, m);
     },
     end: backToMenu,
+    audio: () => host.audioUnlocked,
+    gesture: audioGesture,
   });
   setPhase('game');
 }

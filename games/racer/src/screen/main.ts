@@ -30,6 +30,7 @@ import { createPads, KEYBOARD_ID } from './input';
 import { createMenu } from './menu';
 import { Gfx } from './render';
 import { qualityProfile, type Quality } from './quality';
+import { createRaceAudio } from './audio';
 
 const params = new URLSearchParams(location.search);
 const sdk = connectScreen();
@@ -445,9 +446,11 @@ function onRocketHit(t: Car, r: { owner: Car; pos: THREE.Vector3 }) {
     particles.burst(r.pos, 0x66e0ff, 20, 10, 0.9, 0.6, 1);
     stats.blocks++;
     hud.toast(`${t.name} kalkanla korundu`, t.color);
+    events.emit('rocket', { id: t.id, action: 'block' });
     return;
   }
   stats.hits++;
+  events.emit('rocket', { id: t.id, action: 'hit' });
   t.stun = STUN_TIME;
   t.v *= 0.3;
   t.vy = 6;
@@ -700,6 +703,8 @@ const pads = createPads(sdk, {
   pause: (on) => (paused = on),
   skipIntro: () => skipIntro(),
 });
+// Ses (Paket 7): olaylar events.ts'ten, sürekli sesler her karede oyun durumundan (audio.ts).
+const sfx = createRaceAudio(sdk, () => ({ phase, paused, cars, menuKey: `${sel}|${menu.row}|${fillBots}` }));
 
 // Grafik kalitesi oyun içindeyken değişirse yeniden yüklemeden uygula (otomatik geçiş yok).
 sdk.onSettings((s, prev) => {
@@ -733,6 +738,7 @@ function render(dt: number) {
   gfx.beginFrame();
   if (!cur) return;
   time += dt;
+  sfx.frame(dt);
   if (podium.active) {
     // Kürsü kendi küçük sahnesini çizer; pist sahnesi ve etiketler çizilmez.
     hud.tick(dt);

@@ -42,7 +42,7 @@ export interface CamSubject {
 }
 
 const D_MIN = 13;
-const D_MAX = 70;
+const D_MAX = 78;
 
 export class RaceCamera {
   cam: THREE.PerspectiveCamera;
@@ -185,7 +185,7 @@ export class RaceCamera {
       const ph2 = step(this.pitch, phT);
       this.groupLook.set(lx, ly, lz);
       this.groupPos.set(lx - fx * D * Math.cos(ph2), ly + D * Math.sin(ph2), lz - fz * D * Math.cos(ph2));
-      this.fov.step(56 + 7 * smoothstep(14, 32, sv), dt);
+      this.fov.step(56 + 7 * smoothstep(16, 37, sv), dt);
     }
 
     let fov = this.fov.x;

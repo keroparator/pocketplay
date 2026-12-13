@@ -14,11 +14,12 @@ import {
 
 export const STEP = 1 / 120;
 export const LAPS = 3;
-export const MAX_SPEED = 27;
+/** 27 → 31,5 m/s (+%17; CP1 geri bildirimi "oyun yavaş", 13 Aralık 2026). */
+export const MAX_SPEED = 31.5;
 /** Boost sırasında hedef hız (tek boost, kaynaktan bağımsız). */
 export const BOOST_SPEED = MAX_SPEED * BOOST_MUL;
-export const ACCEL = 13;
-export const BRAKE = 30;
+export const ACCEL = 15;
+export const BRAKE = 34;
 export const REVERSE = 8;
 export const GRAVITY = 26;
 export const TURN = 2.15;
@@ -26,6 +27,8 @@ export const CAR_R = 1.2;
 export const STUN_TIME = 1.2;
 export const SHIELD_TIME = 3;
 export const RESPAWN_TIME = 1.5;
+/** Düşen araç yeniden bu hızla konur (m/s). */
+export const RESPAWN_V = 16;
 
 export interface Car {
   id: string;
@@ -79,7 +82,7 @@ export interface Car {
   respawnS: number;
   /** Gruba geri getirmede kesin ilerleme değeri (yoksa s farkından hesaplanır). */
   respawnDist: number | null;
-  /** Yeniden konunca başlangıç hızı (düşmede 14; gruba geri getirmede grubun hızı). */
+  /** Yeniden konunca başlangıç hızı (düşmede RESPAWN_V; gruba geri getirmede grubun hızı). */
   respawnV: number;
   /** Gruba geri getirmeden sonra bu kadar sn yeniden geri getirilmez. */
   catchCd: number;
@@ -113,7 +116,7 @@ export function createCar(p: { id: string; name: string; color: string }, bot: b
     inS: 0, inB: false, inAt: 0,
     item: null, shield: 0, turbo: 0, boostSeq: 0, drift: false, driftT: 0, draftT: 0, onPad: false, ground: null, br: -1, cutLap: -99, cutWant: false,
     activeMax: 1, stun: 0, spin: 0,
-    respawn: 0, respawnS: 0, respawnDist: null, respawnV: 14, catchCd: 0, falling: false, ghost: 0, offT: 0,
+    respawn: 0, respawnS: 0, respawnDist: null, respawnV: RESPAWN_V, catchCd: 0, falling: false, ghost: 0, offT: 0,
     pos: new THREE.Vector3(), prevPos: new THREE.Vector3(), quat: new THREE.Quaternion(), prevQuat: new THREE.Quaternion(),
     up: new THREE.Vector3(0, 1, 0), pitch: 0,
     skill: 1, driftCd: 0, lane: 0, itemT: 0, lastLap: false, scrape: 0,
@@ -258,7 +261,7 @@ export function stepCar(main: Track, c: Car, dt: number, o: StepOpts) {
     }
     if (c.respawn <= 0) {
       placeCar(main, c, c.respawnS, 0, c.respawnV);
-      c.respawnV = 14;
+      c.respawnV = RESPAWN_V;
       // respawnDist yalnız gruba geri getirmede (main.ts catchUpCheck) dolu: geri dönen otomatik boost alır.
       if (c.respawnDist != null) {
         c.dist = c.respawnDist;

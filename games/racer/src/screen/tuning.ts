@@ -11,8 +11,8 @@ export const BOOST_TIME = 2.5;
 export const BOOST_ACCEL = 28.6;
 
 // ---------------------------------------------------------------- drift (fren + yön)
-/** Drift bu hızın üstünde başlar (m/s; eski kod da 14 kullanıyordu). */
-export const DRIFT_MIN_SPEED = 14;
+/** Drift bu hızın üstünde başlar (m/s; MAX_SPEED 27 iken 14). */
+export const DRIFT_MIN_SPEED = 16;
 /** Hız bunun altına düşerse drift biter. Tahmin. */
 export const DRIFT_KEEP_SPEED = 9;
 /** Direksiyon girdisi bu mutlak değerin üstündeyse fren drifte döner (kumanda ±1 yollar, bot ara değer). */
@@ -37,7 +37,7 @@ export const DRAFT_TIME = 1.2;
 /** Tünelden çıkınca dolum bu hızla boşalır (kısa kopmalar affedilir). Tahmin. */
 export const DRAFT_DECAY = 2;
 /** Bu hızın altında tünel dolmaz (m/s). Tahmin. */
-export const DRAFT_MIN_SPEED = 15;
+export const DRAFT_MIN_SPEED = 17;
 
 // ---------------------------------------------------------------- mesafeye göre eşya
 /** Lidere mesafe bantlarının üst sınırları (m): 0–20, 20–50, 50–100, 100+. */
@@ -56,7 +56,9 @@ export const ITEM_NO_ROCKET_TIME = 20;
 /** Bu eğriliğin (1/m) üstündeki virajda bot drift eder. Tahmin. */
 export const BOT_DRIFT_K = 0.02;
 /** Bot drifte ancak bu hızın üstünde ve boost sürmüyorken başlar; geri konduktan sonra yavaş drift döngüsünü (art arda geri getirme) önler. */
-export const BOT_DRIFT_START_V = 18;
+export const BOT_DRIFT_START_V = 20;
+/** Bot viraj güvenli hızı √(BOT_LAT_ACC / k) + 4 (m/s); MAX_SPEED 27 iken 16. */
+export const BOT_LAT_ACC = 20;
 /** Bot iki drift başlangıcı arasında en az bu kadar bekler (sn). Sınırsızken botlar her virajda drift ediyordu
  *  (turda ~11 drift boostu; boost 2,2 sn'de zamanın ~%68'i boostlu); şimdi turda ~4. */
 export const BOT_DRIFT_EVERY = 5;

@@ -5,7 +5,7 @@ import { MAX_SPEED, msOf, sDelta, type Car } from './physics';
 import type { Rockets } from './items';
 import type { Track } from './track';
 import {
-  BOT_DRIFT_EVERY, BOT_DRIFT_K, BOT_DRIFT_START_V, BOT_PAD_LOOK, BOT_SHORTCUT_P, DRAFT_MAX, DRAFT_MIN, DRIFT_CHARGE, DRIFT_KEEP_SPEED, DRIFT_STEER_IN,
+  BOT_DRIFT_EVERY, BOT_DRIFT_K, BOT_LAT_ACC, BOT_DRIFT_START_V, BOT_PAD_LOOK, BOT_SHORTCUT_P, DRAFT_MAX, DRAFT_MIN, DRIFT_CHARGE, DRIFT_KEEP_SPEED, DRIFT_STEER_IN,
 } from './tuning';
 import { angDiff, clamp } from './util';
 
@@ -89,17 +89,17 @@ export function botThink(main: Track, c: Car, cars: Car[], rockets: Rockets, dt:
   }
   let kmax = 0;
   for (let o = 5; o <= 10 + c.v * 1.1; o += 5) kmax = Math.max(kmax, Math.abs(track.at(c.s + o).k));
-  const safe = (Math.sqrt(16 / Math.max(kmax, 1e-4)) + 4) * (c.ground === 'ice' ? 0.85 : 1);
-  const slow = !gapAhead && c.v > safe && c.v > 14;
-  // Keskin virajda drift (fren + yön): DRIFT_CHARGE dolana kadar tutar, sonra viraj hâlâ keskin değilse bırakır (boost).
+  const safe = (Math.sqrt(BOT_LAT_ACC / Math.max(kmax, 1e-4)) + 4) * (c.ground === 'ice' ? 0.85 : 1);
+  const slow = !gapAhead && c.v > safe && c.v > 16;
+  // Keskin virajda drift (fren + yön): DRIFT_CHARGE dolunca bırakır (boost). Uzun virajda drifti sürdürmek botu
+  // ~11 m/s'ye düşürüp gruptan koparıyordu (hız artışından sonra şehirde yarışta ~6 geri getirme).
   // Drift sırasında direksiyon DRIFT_STEER_IN'in altına inmez (yoksa tam fren olurdu).
   let kNear = 0;
   for (let o = 0; o <= 20; o += 5) kNear = Math.max(kNear, Math.abs(track.at(c.s + o).k));
-  const kHere = Math.max(Math.abs(track.at(c.s).k), Math.abs(track.at(c.s + 6).k));
   const drift = toCut
     ? false
     : c.drift
-    ? !gapAhead && c.v > DRIFT_KEEP_SPEED + 2 && (c.driftT < DRIFT_CHARGE + 0.08 ? kNear > BOT_DRIFT_K * 0.3 : kHere > BOT_DRIFT_K)
+    ? !gapAhead && c.v > DRIFT_KEEP_SPEED + 2 && c.driftT < DRIFT_CHARGE + 0.08 && kNear > BOT_DRIFT_K * 0.3
     : !gapAhead && kNear > BOT_DRIFT_K && c.v > BOT_DRIFT_START_V && c.turbo <= 0 && c.driftCd <= 0; // yavaşken, boost sürerken ya da yakın zamanda drift ettiyse başlamaz
   c.driftCd = Math.max(0, c.driftCd - dt);
   if (drift && !c.drift) c.driftCd = BOT_DRIFT_EVERY;

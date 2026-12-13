@@ -14,7 +14,7 @@ import { snow } from './tracks/snow';
 import { buildWorld, type World } from './world';
 import * as TUNING from './tuning';
 import {
-  BOOST_SPEED, collideCars, createCar, giveBoost, LAPS, MAX_SPEED, mech, placeCar, resetMech, SHIELD_TIME, STEP, stepCar, stepDraft, STUN_TIME, unsafeAt,
+  BOOST_SPEED, collideCars, createCar, giveBoost, LAPS, MAX_SPEED, mech, placeCar, resetMech, RESPAWN_V, SHIELD_TIME, STEP, stepCar, stepDraft, STUN_TIME, unsafeAt,
   type Car, type PhysEvent,
 } from './physics';
 import { ItemBoxes, itemBand, pickItem, Rockets, rollItem } from './items';
@@ -51,10 +51,10 @@ const STANDINGS_TIME = 9;
 /** Açılış turu başında yanlışlıkla atlamayı önleyen kısa süre (gerçek zaman, sn). */
 const INTRO_SKIP_GUARD = 0.4;
 /** Lider bu kadar öndeyse ve araç kadraj dışındaysa gruba geri getirilir. */
-const CATCHUP_GAP = 170;
+const CATCHUP_GAP = 195;
 /** Kadraj dışındaki araç ancak bu kadar gerideyse ve bu kadar süre dışarıda kaldıysa geri getirilir.
  *  (Önceki 55 m / 2 sn çok sıktı: çöl yarışında 3 dakikada ~20 bildirim.) */
-const CATCHUP_OFFSCREEN_GAP = 80;
+const CATCHUP_OFFSCREEN_GAP = 92;
 const CATCHUP_DELAY = 3;
 /** Geri konan araç kadrajdaki grubun son aracının bu kadar (m) gerisine konur. */
 const CATCHUP_BEHIND = 3;
@@ -630,7 +630,7 @@ function catchUpPlace(c: Car) {
   while (bad(target) && tries++ < 30) target += 4;
   c.respawnS = track.wrap(target);
   c.respawnDist = target;
-  c.respawnV = clamp(vSum / pack.length, 14, MAX_SPEED);
+  c.respawnV = clamp(vSum / pack.length, RESPAWN_V, MAX_SPEED);
 }
 
 // ------------------------------------------------------------------ kumanda eşitleme

@@ -1,19 +1,16 @@
 // Telefon (kumanda): PIN ya da QR ile odaya katılır, hazır verir; menüde ve oyunda ortak
 // kumandayı gösterir (yönetici menüyü onunla gezer), test modunu çalıştırır.
-// Önizleme (ağsız): play.html?demo=race | menu  (ek: &admin=0, &item=rocket|shield|turbo|none, &paused=1)
+// Önizleme (ağsız): play.html?demo=race | menu  (ek: &admin=0, &paused=1, &dpad=8way|lr; race varsayılanı lr)
 import './pad.css';
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { PAD_KEYS, PLAYER_COLORS, padFromBits, type PadIcon, type PlayerInfo } from '@pocketplay/protocol';
+import { PAD_KEYS, PLAYER_COLORS, type PlayerInfo } from '@pocketplay/protocol';
 import { goPin, rejoin, send, useSession, type RoomState, type Snap } from './pad/session';
 import { MessageScreen, NameScreen, PinScreen } from './pad/join';
 import { Banner, ColorSheet, Lobby, PlayersSheet, Toast, TopBar } from './pad/room';
 import { TestPad } from './pad/test';
 import { PadScreen, type PadLook } from './pad/gamepad';
 import { MenuNav, PadWire } from './pad/pad-link';
-
-const ALL_ON = padFromBits(0b111111);
-const ALL_OFF = padFromBits(0);
 
 function App() {
   const s = useSession();
@@ -134,13 +131,9 @@ function LivePad({
 
   const admin = room.players.find((p) => p.admin);
   const sel = room.menu?.games[room.menu.selected];
-  const look: PadLook = useMemo(
-    () =>
-      game
-        ? { enabled: { ...ALL_ON, ...room.pad?.enabled }, a: room.pad?.a, b: room.pad?.b }
-        : { enabled: me.admin ? ALL_ON : ALL_OFF },
-    [game, me.admin, JSON.stringify(room.pad)],
-  );
+  // Oyunda kumanda hep açık (oyun yalnız yön düzenini seçer); menüde yalnız yöneticininki.
+  const dpad = game && room.pad?.dpad === 'lr' ? 'lr' : '8way';
+  const look: PadLook = useMemo(() => ({ on: game || me.admin, dpad }), [game, me.admin, dpad]);
   const caption = game
     ? undefined
     : room.phase === 'settings'
@@ -170,7 +163,6 @@ function LivePad({
 /** Ağsız önizleme: kumandanın görünüşü ve dokunma alanları (bkz. dosya başı). */
 function PadDemo({ q }: { q: URLSearchParams }) {
   const race = q.get('demo') !== 'menu';
-  const item = q.get('item') ?? 'rocket';
   const [admin] = useState(q.get('admin') !== '0');
   const [paused, setPaused] = useState(q.get('paused') === '1');
   const [log, setLog] = useState('');
@@ -184,13 +176,10 @@ function PadDemo({ q }: { q: URLSearchParams }) {
     link: 'p2p',
     rtt: 12,
   };
+  // Yarış önizlemesi Roket Ralli'nin düzeniyle (← / →); menü hep 8 yön.
   const look: PadLook = race
-    ? {
-        enabled: { ...ALL_ON, up: false, a: item !== 'none' },
-        a: item !== 'none' ? { icon: item as PadIcon } : undefined,
-        b: { icon: 'brake' },
-      }
-    : { enabled: admin ? ALL_ON : ALL_OFF };
+    ? { on: true, dpad: q.get('dpad') === '8way' ? '8way' : 'lr' }
+    : { on: admin, dpad: '8way' };
   useEffect(() => {
     document.body.dataset.phase = race ? 'game' : 'menu';
   }, []);

@@ -1,6 +1,6 @@
 // Uçtan uca testler (headless). Kullanım:
 //   npm run e2e                          derle + hepsi (kumanda, platform, renk, ayarlar, 4 ve 8 araçlık yarış ve kupa)
-//   npm run e2e -- --only platform       yalnız seçilenler: pad, platform, color, settings, race (klavye + yarış), cup (virgülle)
+//   npm run e2e -- --only platform       yalnız seçilenler: pad, platform, color, settings, keyboard, race (klavye + yarış), cup (virgülle)
 //   npm run e2e -- --cars 4,8 --tracks city,forest,snow     yarış testinin araç sayıları ve pistleri (zemin testi ilk pistte)
 //   npm run e2e -- --no-build            derlemeden (dist hazırsa)
 // Ekran görüntüleri: /tmp/claude-1000/pp-e2e (PP_E2E_SHOTS ile değişir). Port: 8790 (PP_E2E_PORT).
@@ -29,8 +29,8 @@ try {
   if (only.has('platform')) await runPlatform(browser, server.base);
   if (only.has('color')) await runColor(browser, server.base);
   if (only.has('settings')) await runSettings(browser, server.base);
+  if (only.has('race') || only.has('keyboard')) await runKeyboard(browser, server.base);
   if (only.has('race')) {
-    await runKeyboard(browser, server.base);
     for (const t of tracks) for (const n of cars) await runRace(browser, server.base, { cars: n, track: t });
     await runZones(browser, server.base, tracks[0]);
   }

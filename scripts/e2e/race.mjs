@@ -161,11 +161,12 @@ export async function runKeyboard(browser, base) {
   }, '← + X').catch(() => false), '← + X (B) → direksiyon sol ve fren');
   await page.keyboard.up('KeyX');
   await page.keyboard.up('ArrowLeft');
+  // Fren yalnız B: ↓ sürüşte bir şey yapmaz (Roket Ralli kumandası sol/sağ düzeninde, ↓ yok).
   await page.keyboard.down('ArrowDown');
   check(await waitFor(async () => {
     const c = await k1();
-    return c.s === 0 && c.b;
-  }, '↓').catch(() => false), '↓ → fren');
+    return c.s === 0 && !c.b;
+  }, '↓').catch(() => false), '↓ fren değil (fren yalnız B)');
   await page.keyboard.up('ArrowDown');
   await r(() => (window.__racer.cars.find((x) => x.id === 'k1').item = 'shield'));
   const uses = await r(() => window.__racer.stats.uses);

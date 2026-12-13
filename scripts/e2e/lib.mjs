@@ -164,12 +164,30 @@ export async function padGeometry(page) {
       const b = el.getBoundingClientRect();
       return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height, left: b.left, top: b.top, right: b.right, bottom: b.bottom };
     };
-    return { vw: innerWidth, vh: innerHeight, dpad: r('.dpad'), a: r('.pbtn.a'), b: r('.pbtn.b'), sys: r('.sys'), dir: r('.gp-dir') };
+    return {
+      vw: innerWidth,
+      vh: innerHeight,
+      dpad: r('.dpad'),
+      lrL: r('.lrk.left'),
+      lrR: r('.lrk.right'),
+      a: r('.pbtn.a'),
+      b: r('.pbtn.b'),
+      sys: r('.sys'),
+      dir: r('.gp-dir'),
+    };
   });
 }
 
-/** D-pad üzerinde bir yönün dokunma noktası (merkezden yarıçapın ~%70'i). */
+/**
+ * Bir yönün dokunma noktası: 8 yönde D-pad merkezinden yarıçapın ~%70'i, sol/sağ düzeninde
+ * ('lr') düğmenin ortası.
+ */
 export function dirPoint(g, dir) {
+  if (!g.dpad && g.lrL) {
+    if (dir === 'left') return [g.lrL.x, g.lrL.y];
+    if (dir === 'right') return [g.lrR.x, g.lrR.y];
+    throw new Error(`sol/sağ düzeninde ${dir} yok`);
+  }
   const k = g.dpad.w * 0.35;
   const v = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0], upleft: [-0.7, -0.7], upright: [0.7, -0.7], downleft: [-0.7, 0.7], downright: [0.7, 0.7] }[dir];
   return [g.dpad.x + v[0] * k, g.dpad.y + v[1] * k];

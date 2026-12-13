@@ -1,21 +1,24 @@
-// Ortak kumanda (telefon yatay): solda 8 yönlü D-pad (sol yarının tamamı dokunma alanı),
-// sağda A ve B, üst ortada sistem tuşu. Platform menüsünde ve bütün oyunlarda aynı düzen.
+// Ortak kumanda (telefon yatay): solda yön alanı (sol yarının tamamı dokunma alanı), sağda A ve
+// B, üst ortada sistem tuşu. A/B/sistem tuşu ve yerleşim her yerde aynı; yön alanının düzenini
+// oyun seçer: 8 yönlü D-pad (varsayılan, platform menüsü hep bu) ya da yalnız büyük ← / →.
 // Dokunma mantığı DOM'a doğrudan yazar (her harekette Preact çizimi yok).
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { PAD_KEYS, type LinkKind, type PadFace, type PadKey, type PadState, type PlayerInfo } from '@pocketplay/protocol';
+import { PAD_KEYS, type LinkKind, type PadKey, type PadLayout, type PlayerInfo } from '@pocketplay/protocol';
 import { buzz } from './session';
 import { Avatar, LinkBadge } from './room';
-import { IconCrown, IconPause, IconRotate, IconUsers, PAD_ICONS } from './icons';
+import { IconCrown, IconPause, IconRotate, IconUsers } from './icons';
 
 export interface PadLook {
-  enabled: PadState;
-  a?: PadFace;
-  b?: PadFace;
+  /** false: kumanda sönük, basış gitmez (menüde yönetici olmayan). Oyun bunu değiştiremez. */
+  on: boolean;
+  dpad: PadLayout;
 }
 
 const BIT = Object.fromEntries(PAD_KEYS.map((k, i) => [k, 1 << i])) as Record<PadKey, number>;
 const DIRS = BIT.up | BIT.down | BIT.left | BIT.right;
 const BTNS = BIT.a | BIT.b;
+/** Düzen başına gönderilebilen tuşlar ('lr': ↑ ↓ yok). */
+const LAYOUT_BITS: Record<PadLayout, number> = { '8way': DIRS | BTNS, lr: BIT.left | BIT.right | BTNS };
 /** Basış titreşimi (ms). buzz() en kısa süreyi ve titreşim ayarını uygular. */
 const PRESS_BUZZ_MS = 12;
 
@@ -58,26 +61,15 @@ const KEYBOARD: Record<string, number> = {
   KeyX: BIT.b,
 };
 
-function enabledBits(e: PadState) {
-  return PAD_KEYS.reduce((m, k) => (e[k] ? m | BIT[k] : m), 0);
-}
-
-function Face({ face, letter }: { face?: PadFace; letter: string }) {
-  const Icon = face?.icon ? PAD_ICONS[face.icon] : null;
-  if (Icon)
-    return (
-      <>
-        <span class="pbtn-icon">
-          <Icon />
-        </span>
-        <span class="pbtn-letter">{letter}</span>
-      </>
-    );
-  return <span class={face?.label ? 'pbtn-label' : 'pbtn-main'}>{face?.label ?? letter}</span>;
+/** Yön alanındaki bir parmak: son konumu (düzen değişince yeniden yorumlanır) ve bitleri. */
+interface DirPtr {
+  x: number;
+  y: number;
+  bits: number;
 }
 
 /**
- * Dokunma alanı + görsel. `onChange(bits, down)`: bits = basılı ve açık tuşlar, down = bu olayda
+ * Dokunma alanı + görsel. `onChange(bits, down)`: bits = basılı ve geçerli tuşlar, down = bu olayda
  * yeni basılanlar. `active` false iken (duraklatma, dik tutuş) her şey bırakılır.
  */
 export function Gamepad({
@@ -96,36 +88,43 @@ export function Gamepad({
   activeRef.current = active;
   const cb = useRef(onChange);
   cb.current = onChange;
-  const api = useRef<{ update(): void; release(): void } | null>(null);
+  const api = useRef<{ relayout(): void; release(): void } | null>(null);
 
   useEffect(() => {
     const el = root.current!;
-    const dpad = el.querySelector<HTMLElement>('.dpad')!;
     const zone = el.querySelector<HTMLElement>('.gp-dir')!;
-    const thumb = el.querySelector<HTMLElement>('.thumb')!;
-    const keyEls = PAD_KEYS.map((k) => el.querySelector<HTMLElement>(`[data-k="${k}"]`)!);
-    const btnA = keyEls[PAD_KEYS.indexOf('a')];
-    const btnB = keyEls[PAD_KEYS.indexOf('b')];
+    const btnA = el.querySelector<HTMLElement>('.pbtn.a')!;
+    const btnB = el.querySelector<HTMLElement>('.pbtn.b')!;
 
-    let dirId: number | null = null;
-    let dirRaw = 0;
+    // 8 yönde yalnız son parmak yönü sürer; 'lr'de her parmak kendi düğmesine basar (ikisi birden olur).
+    const dirPtr = new Map<number, DirPtr>();
     const btnPtr = new Map<number, number>();
     let kbd = 0;
     let out = 0;
     let shown = -1;
 
-    const dirAt = (x: number, y: number) => {
+    const thumbEl = () => el.querySelector<HTMLElement>('.thumb');
+    /** 8 yön: D-pad merkezine göre açı (D-pad dışı da sayılır); başparmak halkasını taşır. */
+    const dpadAt = (x: number, y: number) => {
+      const dpad = el.querySelector<HTMLElement>('.dpad');
+      if (!dpad) return 0;
       const r = dpad.getBoundingClientRect();
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
       const rad = r.width / 2;
-      const dx = x - cx;
-      const dy = y - cy;
+      const dx = x - (r.left + rad);
+      const dy = y - (r.top + r.height / 2);
       const d = Math.hypot(dx, dy) || 1;
       const k = Math.min(1, (rad * 0.62) / d);
-      thumb.style.transform = `translate(${(dx * k).toFixed(1)}px, ${(dy * k).toFixed(1)}px)`;
+      const thumb = thumbEl();
+      if (thumb) thumb.style.transform = `translate(${(dx * k).toFixed(1)}px, ${(dy * k).toFixed(1)}px)`;
       return dirBits(dx, dy, Math.max(14, rad * 0.24));
     };
+    /** Sol/sağ: iki düğmenin arasındaki çizginin solu ←, sağı → (sol yarının tamamı). */
+    const lrAt = (x: number) => {
+      const lr = el.querySelector<HTMLElement>('.lr') ?? zone;
+      const r = lr.getBoundingClientRect();
+      return x < r.left + r.width / 2 ? BIT.left : BIT.right;
+    };
+    const dirAt = (x: number, y: number) => (lookRef.current.dpad === 'lr' ? lrAt(x) : dpadAt(x, y));
     /** Sağ yarı: en yakın tuş (yarıçapının iki katına kadar). */
     const btnAt = (x: number, y: number) => {
       let best = 0;
@@ -145,54 +144,67 @@ export function Gamepad({
     };
 
     const update = () => {
-      let raw = dirRaw | kbd;
+      let raw = kbd;
+      for (const p of dirPtr.values()) raw |= p.bits;
       for (const b of btnPtr.values()) raw |= b;
-      const on = activeRef.current ? enabledBits(lookRef.current.enabled) : 0;
-      const next = raw & on;
+      const look = lookRef.current;
+      const mask = activeRef.current && look.on ? LAYOUT_BITS[look.dpad] : 0;
+      const next = raw & mask;
       if (next !== shown) {
         shown = next;
-        keyEls.forEach((k, i) => k.classList.toggle('on', !!(next & (1 << i))));
+        el.querySelectorAll<HTMLElement>('[data-k]').forEach((k) => k.classList.toggle('on', !!(next & BIT[k.dataset.k as PadKey])));
       }
-      thumb.classList.toggle('show', dirId !== null);
+      thumbEl()?.classList.toggle('show', dirPtr.size > 0);
       if (next === out) return;
       const down = next & ~out;
       const wasDir = out & DIRS;
       out = next;
-      if (down & BTNS || (down & DIRS && !wasDir)) buzz(PRESS_BUZZ_MS);
+      if (down & BTNS || (down & DIRS && !wasDir) || (look.dpad === 'lr' && down & DIRS)) buzz(PRESS_BUZZ_MS);
       cb.current(next, down);
     };
     const release = () => {
-      dirId = null;
-      dirRaw = 0;
+      dirPtr.clear();
       btnPtr.clear();
       kbd = 0;
       update();
     };
-    api.current = { update, release };
+    /** Düzen değişti (DOM yeni çizildi): basılı parmaklar yeni düzende yeniden yorumlanır. */
+    const relayout = () => {
+      shown = -1;
+      const lr = lookRef.current.dpad === 'lr';
+      if (!lr && dirPtr.size > 1) {
+        const last = [...dirPtr.keys()].pop()!;
+        for (const id of dirPtr.keys()) if (id !== last) dirPtr.delete(id);
+      }
+      for (const p of dirPtr.values()) p.bits = dirAt(p.x, p.y);
+      update();
+    };
+    api.current = { relayout, release };
 
     const onDown = (e: PointerEvent) => {
       if (!activeRef.current) return;
       e.preventDefault();
       if (e.clientX < zone.getBoundingClientRect().right) {
-        // Sol yarıda yeni parmak yönü devralır.
-        dirId = e.pointerId;
-        dirRaw = dirAt(e.clientX, e.clientY);
+        // 8 yönde sol yarıdaki yeni parmak yönü devralır.
+        if (lookRef.current.dpad !== 'lr') dirPtr.clear();
+        dirPtr.set(e.pointerId, { x: e.clientX, y: e.clientY, bits: dirAt(e.clientX, e.clientY) });
       } else {
         btnPtr.set(e.pointerId, btnAt(e.clientX, e.clientY));
       }
       update();
     };
     const onMove = (e: PointerEvent) => {
-      if (e.pointerId === dirId) dirRaw = dirAt(e.clientX, e.clientY);
-      else if (btnPtr.has(e.pointerId)) btnPtr.set(e.pointerId, btnAt(e.clientX, e.clientY));
+      const p = dirPtr.get(e.pointerId);
+      if (p) {
+        p.x = e.clientX;
+        p.y = e.clientY;
+        p.bits = dirAt(e.clientX, e.clientY);
+      } else if (btnPtr.has(e.pointerId)) btnPtr.set(e.pointerId, btnAt(e.clientX, e.clientY));
       else return;
       update();
     };
     const onUp = (e: PointerEvent) => {
-      if (e.pointerId === dirId) {
-        dirId = null;
-        dirRaw = 0;
-      }
+      dirPtr.delete(e.pointerId);
       btnPtr.delete(e.pointerId);
       update();
     };
@@ -232,31 +244,38 @@ export function Gamepad({
     };
   }, []);
 
-  // Açık tuşlar ya da etkinlik değişince basılı durum yeniden süzülür.
+  // Etkinlik ya da düzen değişince basılı durum yeniden süzülür.
   useEffect(() => {
-    if (active) api.current?.update();
+    if (active) api.current?.relayout();
     else api.current?.release();
-  }, [active, look]);
+  }, [active, look.on, look.dpad]);
 
-  const off = (k: PadKey) => (look.enabled[k] ? undefined : 'off');
+  const state = look.on ? undefined : 'off';
   return (
     <div class="gp-pad" ref={root}>
-      <div class="gp-dir">
-        <div class="dpad">
-          <i class="arm up" data-k="up" data-state={off('up')} />
-          <i class="arm down" data-k="down" data-state={off('down')} />
-          <i class="arm left" data-k="left" data-state={off('left')} />
-          <i class="arm right" data-k="right" data-state={off('right')} />
-          <i class="hub" />
-          <i class="thumb" />
-        </div>
+      <div class="gp-dir" data-layout={look.dpad}>
+        {look.dpad === 'lr' ? (
+          <div class="lr">
+            <i class="lrk left" data-k="left" data-state={state} aria-label="Sol" />
+            <i class="lrk right" data-k="right" data-state={state} aria-label="Sağ" />
+          </div>
+        ) : (
+          <div class="dpad">
+            <i class="arm up" data-k="up" data-state={state} />
+            <i class="arm down" data-k="down" data-state={state} />
+            <i class="arm left" data-k="left" data-state={state} />
+            <i class="arm right" data-k="right" data-state={state} />
+            <i class="hub" />
+            <i class="thumb" />
+          </div>
+        )}
       </div>
       <div class="gp-btns">
-        <div class="pbtn b" data-k="b" data-state={off('b')} aria-label="B">
-          <Face face={look.b} letter="B" />
+        <div class="pbtn b" data-k="b" data-state={state} aria-label="B">
+          <span class="pbtn-main">B</span>
         </div>
-        <div class="pbtn a" data-k="a" data-state={off('a')} aria-label="A">
-          <Face face={look.a} letter="A" />
+        <div class="pbtn a" data-k="a" data-state={state} aria-label="A">
+          <span class="pbtn-main">A</span>
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 // Platform akışı: lobi (PIN ile katılma, hazır) → menü (yönetici ortak kumandayla gezer) →
-// Roket Ralli (oyun menüsünde pist/bot seçimi, yarış) → girdi (direksiyon, fren, çoklu dokunma,
-// eşya) → sistem tuşu (duraklat, devam, menüye dön).
+// Roket Ralli (oyun menüsünde pist/bot seçimi 8 yönle, yarış sol/sağ düzeninde) → girdi
+// (direksiyon, B fren, çoklu dokunma, eşya; A/B hep aynı görünür) → sistem tuşu (duraklat, devam,
+// menüye dön; kumanda 8 yöne döner).
 import { check, dirPoint, log, newPhone, padGeometry, press, shot, sleep, waitFor, watchErrors } from './lib.mjs';
 
 const NAMES = ['Ayşe', 'Mert', 'Zeynep'];
@@ -77,8 +78,16 @@ export async function runPlatform(browser, base, { phones: count = 3 } = {}) {
   const racer = (fn, arg) => frame.evaluate(fn, arg);
   await waitFor(() => racer(() => window.__racer?.phase === 'select'), 'pist seçimi', 20_000);
   check(true, 'oyun menüsü (pist seçimi) ana ekranda');
-  await waitFor(() => admin.page.evaluate(() => document.querySelector('.pbtn.b')?.getAttribute('data-state') === 'off'), 'seçimde B kapalı');
-  check(true, 'oyun pad ayarını bildirdi (seçimde B sönük)');
+  // A/B görünümü oyunda da aynı: harf, ikon yok, sönük değil (yönetici olmayanda da).
+  const facesOn = (page) =>
+    page.evaluate(() =>
+      ['a', 'b'].every((k) => {
+        const el = document.querySelector(`.pbtn.${k}`);
+        return el && el.textContent?.trim() === k.toUpperCase() && !el.querySelector('svg') && el.getAttribute('data-state') !== 'off';
+      }),
+    );
+  check(await waitFor(() => facesOn(p2.page), 'oyunda A/B açık').catch(() => false), 'oyun menüsünde A/B aynı görünüm, yönetici olmayanda da sönük değil');
+  check((await admin.page.locator('.gp .dpad').count()) === 1, 'oyun menüsünde (pist seçimi) 8 yönlü D-pad');
   check(await admin.page.locator('.sys').isEnabled(), 'oyunda yöneticide sistem tuşu açık');
   check(!(await p2.page.locator('.sys').isEnabled()), 'yönetici olmayanda sistem tuşu sönük');
 
@@ -116,12 +125,10 @@ export async function runPlatform(browser, base, { phones: count = 3 } = {}) {
     return c && { s: c.inS, b: c.inB, item: c.item };
   }, id);
   const pid2 = await p2.page.evaluate(() => localStorage.getItem('pp.pid'));
+  await p2.page.locator('.gp .lr').waitFor({ timeout: 10_000 });
   const ga = await padGeometry(p2.page);
-  check(
-    await p2.page.evaluate(() => document.querySelector('.arm.up')?.getAttribute('data-state') === 'off'),
-    'yarışta ↑ sönük (araç kendiliğinden gider)',
-  );
-  check(await p2.page.locator('.pbtn.b .pbtn-icon').count() === 1, 'B tuşunda fren ikonu');
+  check(!ga.dpad && !!ga.lrL && !!ga.lrR, 'yarışta Roket Ralli düzeni: yalnız büyük ← / → (D-pad yok)');
+  check(await facesOn(p2.page), 'yarışta A/B aynı görünüm (fren/eşya ikonu yok)');
 
   const [lx, ly] = dirPoint(ga, 'left');
   await p2.touch.down(1, lx, ly);
@@ -140,34 +147,39 @@ export async function runPlatform(browser, base, { phones: count = 3 } = {}) {
   const [rx, ry] = dirPoint(ga, 'right');
   await p2.touch.move(1, rx, ry);
   check(await waitFor(async () => (await car(pid2))?.s === 1, 'sağa kaydır').catch(() => false), 'parmak kayınca yön değişir (→)');
-  const [dx, dy] = dirPoint(ga, 'downright');
-  await p2.touch.move(1, dx, dy);
+  // İki başparmak ← ve → birlikte: direksiyon düz; biri kalkınca öbürü sürer.
+  const [lx2, ly2] = dirPoint(ga, 'left');
+  await p2.touch.down(3, lx2, ly2);
+  check(await waitFor(async () => (await car(pid2))?.s === 0, '← + →').catch(() => false), '← ve → birlikte → direksiyon düz');
+  await p2.touch.up(3);
+  check(await waitFor(async () => (await car(pid2))?.s === 1, '→ sürer').catch(() => false), '← bırakılınca → sürer');
+  await p2.touch.down(2, ga.b.x, ga.b.y);
   check(await waitFor(async () => {
     const c = await car(pid2);
     return c && c.s === 1 && c.b === true;
-  }, '↘').catch(() => false), 'çapraz ↘ → direksiyon sağ + fren (drift girdisi)');
+  }, '→ + B').catch(() => false), '→ + B → direksiyon sağ + fren (drift girdisi)');
+  await p2.touch.up(2);
   await p2.touch.up(1);
   check(await waitFor(async () => {
     const c = await car(pid2);
     return c && c.s === 0 && c.b === false;
   }, 'bırak').catch(() => false), 'parmak kalkınca girdi sıfırlanır');
 
-  // Eşya: A sönükken basış gitmez; eşya verilince A'da ikonu çıkar, basınca kullanılır.
-  check(
-    await p2.page.evaluate(() => document.querySelector('.pbtn.a')?.getAttribute('data-state') === 'off') ||
-      !!(await car(pid2))?.item,
-    'eşya yokken A sönük',
-  );
+  // Eşya: A hep aynı görünür; eşya yokken basış boşa gider, eşya varken kullanır.
+  await racer((pid) => {
+    window.__racer.cars.find((x) => x.id === pid).item = null;
+  }, pid2);
+  const uses0 = await racer(() => window.__racer.stats.uses);
+  await p2.touch.tap(ga.a.x, ga.a.y, 40);
+  await sleep(250);
+  check((await racer(() => window.__racer.stats.uses)) === uses0, 'eşya yokken A basışı bir şey yapmaz');
   await racer((pid) => {
     const c = window.__racer.cars.find((x) => x.id === pid);
     c.item = 'turbo';
     window.__racer.syncAll(true);
   }, pid2);
-  await waitFor(() => p2.page.evaluate(() => {
-    const a = document.querySelector('.pbtn.a');
-    return a?.getAttribute('data-state') !== 'off' && !!a.querySelector('.pbtn-icon');
-  }), 'A eşya ikonu');
-  check(true, 'eşya alınca A açılır ve eşya ikonunu gösterir');
+  await sleep(200);
+  check(await facesOn(p2.page), 'eşya alınca A değişmez (ikon yok, eşya ana ekranda)');
   await shot(p2.page, 'platform-6-pad-race-item');
   const uses = await racer(() => window.__racer.stats.uses);
   await p2.touch.tap(ga.a.x, ga.a.y, 25);
@@ -178,6 +190,7 @@ export async function runPlatform(browser, base, { phones: count = 3 } = {}) {
   if (p3) {
     check((await p3.page.locator('.badge').textContent())?.includes('Aktarım'), '3. telefon aktarım yolunda');
     const pid3 = await p3.page.evaluate(() => localStorage.getItem('pp.pid'));
+    await p3.page.locator('.gp .lr').waitFor({ timeout: 10_000 });
     const g3 = await padGeometry(p3.page);
     const [x3, y3] = dirPoint(g3, 'right');
     await p3.touch.down(1, x3, y3);
@@ -188,7 +201,6 @@ export async function runPlatform(browser, base, { phones: count = 3 } = {}) {
       window.__racer.cars.find((x) => x.id === pid).item = 'shield';
       window.__racer.syncAll(true);
     }, pid3);
-    await waitFor(() => p3.page.evaluate(() => document.querySelector('.pbtn.a')?.getAttribute('data-state') !== 'off'), 'aktarım A açık');
     const u3 = await racer(() => window.__racer.stats.uses);
     // Çok kısa basış: aynı 50 ms penceresinde bas-bırak (yalnız sayaç taşır).
     await p3.touch.tap(g3.a.x, g3.a.y, 5);
@@ -216,6 +228,11 @@ export async function runPlatform(browser, base, { phones: count = 3 } = {}) {
   check(true, 'Menüye dön → platform menüsü');
   await waitFor(() => admin.page.locator('.gp-caption').isVisible(), 'telefon menü kumandası');
   check(!(await admin.page.locator('.sys').count()), 'menüde telefonlar menü kumandasına döndü');
+  check(
+    await waitFor(async () => (await p2.page.locator('.gp .dpad').count()) === 1 && (await p2.page.locator('.gp .lr').count()) === 0, 'menüde 8 yön').catch(() => false),
+    'oyundan menüye dönünce düzen 8 yöne sıfırlandı',
+  );
+  await shot(p2.page, 'platform-10-pad-menu-after-game');
 
   check(errors.length === 0, 'sayfa hatası yok', errors.slice(0, 5).join(' | '));
   for (const ph of phones) await ph.ctx.close();

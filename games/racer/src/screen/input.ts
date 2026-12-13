@@ -1,9 +1,9 @@
 // Roket Ralli — ortak kumanda adaptörü (ince katman, fizik/eşya mantığı yok).
-// Girdi: ←→ direksiyon (steer -1/0/1), ↓ ve B fren (drift = fren + yön, fizik tarafında),
-// ↑ boş, A eşya. Menü fazlarında (seçim, kupa ara tablosu, sonuç) yöneticinin basışları oyun
-// menüsüne gider; açılış turunda yöneticinin A'sı (klavyede B de) turu atlar.
-// Çıkış: oyuncu durumundan kumanda görünümü (açık tuşlar, A'da eşya ikonu, B'de fren) ve
-// oyuncu olaylarından titreşim.
+// Girdi: ←→ direksiyon (steer -1/0/1), B fren (drift = B + yön, fizik tarafında), A eşya
+// (eşya yoksa basış boşa gider). Menü fazlarında (seçim, kupa ara tablosu, sonuç) yöneticinin
+// basışları oyun menüsüne gider; açılış turunda yöneticinin A'sı (B de) turu atlar.
+// Çıkış: kumanda düzeni (sürüşte yalnız büyük ← / →, menülerde 8 yön; A/B hep aynı görünür,
+// oyun söndürmez) ve oyuncu olaylarından titreşim.
 import type { PadConfig, ScreenGame } from '@pocketplay/sdk';
 import type { PadState, ScreenMsg } from '../protocol';
 import type { Car } from './physics';
@@ -24,19 +24,15 @@ export interface PadsCtx {
   skipIntro(): void;
 }
 
-const NONE = { up: false, down: false, left: false, right: false, a: false, b: false };
+const DRIVE: PadConfig = { dpad: 'lr' };
+const MENU: PadConfig = { dpad: '8way' };
 
-/** Oyuncu durumu → kumanda görünümü. */
+/**
+ * Oyuncu durumu → kumanda düzeni. Pist/mod seçimi ↑↓ ister: 8 yön. Açılış turu, geri sayım ve
+ * yarış (izleyen ve bitiren dahil, düzen yarış boyunca oynamasın) sol / sağ.
+ */
 export function padConfig(st: PadState): PadConfig {
-  if (st.phase === 'select') return st.admin ? { enabled: { b: false } } : { enabled: NONE };
-  if (st.phase === 'results') return st.admin ? { enabled: { ...NONE, a: true } } : { enabled: NONE };
-  // Açılış turu: yalnız yöneticinin A'sı açık (atlar); ekranda küçük "A · Geç" göstergesi.
-  if (st.intro) return st.admin ? { enabled: { ...NONE, a: true } } : { enabled: NONE };
-  // Geri sayım ve yarış. Aracı olmayan (yarış ortasında katılan) ve bitiren izler.
-  if (!st.place || st.fin) return { enabled: NONE };
-  const cfg: PadConfig = { enabled: { up: false, a: !!st.item }, b: { icon: 'brake' } };
-  if (st.item) cfg.a = { icon: st.item };
-  return cfg;
+  return st.phase === 'select' || st.phase === 'results' ? MENU : DRIVE;
 }
 
 /** Oyuncu olayı → titreşim deseni (önceki kumandadakiyle aynı). */
@@ -69,7 +65,7 @@ export function createPads(sdk: ScreenGame, ctx: PadsCtx) {
         if (c.bot) continue;
         const p = sdk.pad(c.id);
         c.inS = (p.right ? 1 : 0) - (p.left ? 1 : 0);
-        c.inB = p.down || p.b;
+        c.inB = p.b;
         c.inAt = now; // bayat pad SDK'da bırakılır
       }
     },

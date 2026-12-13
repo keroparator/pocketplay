@@ -127,24 +127,18 @@ export const PAD_KEYS = ['up', 'down', 'left', 'right', 'a', 'b'] as const;
 export type PadKey = (typeof PAD_KEYS)[number];
 export type PadState = Record<PadKey, boolean>;
 
-/** A/B tuşunda gösterilebilen düz, tek renk ikonlar (platform çizer). */
-export type PadIcon = 'rocket' | 'shield' | 'turbo' | 'brake';
-
-export interface PadFace {
-  icon?: PadIcon;
-  /** Kısa etiket (ikon yoksa harfin yerine). */
-  label?: string;
-}
-
 /**
- * Oyunun bir oyuncunun kumandası için bildirdiği görünüm. Düzen değişmez; oyun yalnız hangi
- * tuşların açık olduğunu ve A/B yüzünü söyler. Her çağrı öncekinin yerine geçer.
+ * Kumandanın sol tarafı (yön alanı). Kumandanın geri kalanı (A, B, sistem tuşu, yerleşim) her
+ * oyunda ve her durumda aynıdır; oyun yalnız bunu seçer.
+ * - `'8way'`: 8 yönlü D-pad (varsayılan; platform menüsü ve ayarlar hep bu).
+ * - `'lr'`: yalnız iki büyük düğme, sol ← / sağ →; ↑ ↓ bitleri gelmez. İkisine birden basılabilir.
  */
+export type PadLayout = '8way' | 'lr';
+
+/** Oyunun bir oyuncunun kumandası için bildirdiği düzen. Her çağrı öncekinin yerine geçer. */
 export interface PadConfig {
-  /** Verilmeyen tuş açıktır. false = sönük, basışı oyuna gitmez. */
-  enabled?: Partial<PadState>;
-  a?: PadFace;
-  b?: PadFace;
+  /** Yön alanı düzeni (verilmezse `'8way'`). */
+  dpad?: PadLayout;
 }
 
 export const padBits = (s: PadState) => PAD_KEYS.reduce((m, k, i) => (s[k] ? m | (1 << i) : m), 0);
@@ -166,7 +160,7 @@ export type HostMsg =
       game?: { id: string; title: string };
       /** Oyun yönetici tarafından duraklatıldı (sistem menüsü açık). */
       paused?: boolean;
-      /** Oyunun bu kumanda için bildirdiği görünüm (yoksa her tuş açık, harfler). */
+      /** Oyunun bu kumanda için bildirdiği düzen (yoksa 8 yönlü D-pad). */
       pad?: PadConfig;
       starting?: boolean;
     }

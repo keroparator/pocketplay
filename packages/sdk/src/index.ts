@@ -1,6 +1,6 @@
 // Oyun SDK'sı. Oyunlar platforma gömülmez: ana ekranda iframe içinde çalışır ve platformla
 // yalnız bu SDK (postMessage) üzerinden konuşur. Telefondaki kumandayı platform çizer (ortak
-// kumanda: yön + A + B + sistem tuşu); oyun yalnız pad durumunu okur ve tuş görünümünü bildirir.
+// kumanda: yön + A + B + sistem tuşu); oyun yalnız pad durumunu okur ve yön alanının düzenini seçer.
 
 import {
   DEFAULT_SETTINGS,
@@ -13,16 +13,15 @@ import {
   type BridgeToScreenGame,
   type GamePlayer,
   type PadConfig,
-  type PadFace,
-  type PadIcon,
   type PadKey,
+  type PadLayout,
   type PadState,
   type GraphicsQuality,
   type Settings,
 } from '@pocketplay/protocol';
 import { onFirstGesture } from './audio';
 
-export type { GamePlayer, GraphicsQuality, PadConfig, PadFace, PadIcon, PadKey, PadState, Settings };
+export type { GamePlayer, GraphicsQuality, PadConfig, PadKey, PadLayout, PadState, Settings };
 export { DEFAULT_SETTINGS, PAD_KEYS, PAD_NONE };
 
 /** Bu kadar süre paket gelmeyen pad bırakılmış sayılır (telefon koptu, sekme arka planda). */
@@ -43,8 +42,11 @@ export interface ScreenGame {
   /** Oyuncunun şu anki pad durumu (bilinmiyorsa hepsi false). */
   pad(pid: string): Readonly<PadState>;
   /**
-   * Kumandanın görünümünü bildir: hangi tuşlar açık, A/B'de hangi ikon/etiket. '*' herkese
-   * (sonradan katılanlar dahil). Aynı ayar tekrar gönderilmez; her karede çağırmak serbest.
+   * Kumandanın yön alanı düzenini seç: `{ dpad: 'lr' }` yalnız büyük ← / → düğmeleri,
+   * `{ dpad: '8way' }` (varsayılan) 8 yönlü D-pad. A, B ve sistem tuşu her oyunda aynı görünür;
+   * oyun onları değiştirmez ya da söndürmez, kullanmadığı basışı yok sayar. '*' herkese (sonradan
+   * katılanlar dahil). Aynı ayar tekrar gönderilmez; her karede çağırmak serbest. Oyundan menüye
+   * dönünce kumanda platform düzenine (8 yön) döner.
    */
   setPad(pid: string | '*', cfg: PadConfig): void;
   /** Telefonu titret (navigator.vibrate biçimi). Platform titreşim ayarına uyar. */

@@ -140,7 +140,7 @@ let toastId = 0;
 let tapId = 0;
 let versionCheck: (() => void) | undefined;
 const leaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
-/** Oyunun bildirdiği kumanda görünümü: oyuncuya özel, yoksa herkese ('*'). */
+/** Oyunun bildirdiği kumanda düzeni: oyuncuya özel, yoksa herkese ('*'). Menüye dönünce silinir. */
 const padCfg = new Map<string, PadConfig>();
 let padAll: PadConfig | undefined;
 
@@ -559,7 +559,9 @@ function launch(g: GameEntry) {
   host.frame = new GameFrame(g.screenUrl, host.settings, {
     players: gamePlayers,
     settings: () => host.settings,
-    setPad(to, cfg) {
+    setPad(to, raw) {
+      // Oyundan gelen ayar süzülür: bilinen tek alan yön düzeni.
+      const cfg: PadConfig = raw.dpad === 'lr' ? { dpad: 'lr' } : {};
       if (to === '*') {
         padAll = cfg;
         padCfg.clear();

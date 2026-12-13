@@ -1,6 +1,6 @@
 // Roket Ralli — oyuncu başına kumanda görünümünün kaynağı. Telefondaki kumandayı platform
-// çizer (ortak kumanda); ekran bu durumdan pad ayarını (açık tuşlar, A/B ikonu) ve titreşimi
-// üretir (screen/input.ts). Girdi: ←→ direksiyon, ↓ ve B fren, A eşya; menüde yön + A.
+// çizer (ortak kumanda); ekran bu durumdan pad düzenini (sürüşte ← / →, menüde 8 yön) ve
+// titreşimi üretir (screen/input.ts). Girdi: ←→ direksiyon, B fren, A eşya; menüde yön + A.
 
 /** Eşya kutusundan çıkabilecekler. */
 export type ItemKind = 'rocket' | 'shield' | 'turbo';

@@ -22,8 +22,33 @@ const lakeIce = new THREE.Color(0x9fd2ec);
 const lakeDeep = new THREE.Color(0x6aaed4);
 const lakeCrack = new THREE.Color(0xe8f6ff);
 
-/** Ana pist kontrol noktaları [x, z, y]: saat yönünde (x doğu, z güney). */
-const POINTS: [number, number, number][] = [
+/**
+ * Göl kıyısı yolu: ağızdan (x0, z0) batıya giderken sabit eğrilikli yaylar: sol 0,8 rad / 52 m, 4 m düz,
+ * sağ 1,6 rad / 100 m, 4 m düz, sol 0,8 rad / 52 m (eğrilik ≤ 0,016: bot drift eşiği 0,02'nin altında,
+ * botlar kıyıda drift edip sürünmesin). ~18 m aralıklı noktalar; sonuncusu birleşme noktası.
+ */
+function shore(x0: number, z0: number, y: number): [number, number, number][] {
+  const segs: [len: number, k: number][] = [[52, 0.8 / 52], [4, 0], [100, -1.6 / 100], [4, 0], [52, 0.8 / 52]];
+  const total = segs.reduce((a, [l]) => a + l, 0);
+  const n = Math.round(total / 18);
+  const out: [number, number, number][] = [];
+  let x = x0, z = z0, t = 0, u = 0, next = total / n;
+  for (const [len, k] of segs) {
+    for (let m = 0; m < len - 1e-6; m += 0.5) {
+      t += k * 0.5;
+      x -= Math.cos(t) * 0.5;
+      z += Math.sin(t) * 0.5;
+      u += 0.5;
+      if (u >= next - 1e-6) {
+        out.push([Math.round(x * 10) / 10, Math.round(z * 10) / 10, y]);
+        next += total / n;
+      }
+    }
+  }
+  return out;
+}
+
+const NORTH_EAST: [number, number, number][] = [
   [0, 0, 0], // 0 başlangıç, kuzey düzlüğü (doğu)
   [80, 0, 0],
   [150, 0, 1],
@@ -35,29 +60,30 @@ const POINTS: [number, number, number][] = [
   [212, 150, -4], // 8 sağ viraj (batı), iç yarısı buzlu
   [205, 172, -4],
   [184, 180, -4],
-  [150, 180, -4],
-  [125, 180, -4], // 12 ana yol sola kıvrılıp gölü dolanır; kestirme göl üstünden düz gider
-  [103, 190, -4],
-  [80, 208, -4],
-  [57, 222, -4],
-  [28, 222, -4],
-  [5, 208, -4],
-  [-18, 190, -4],
-  [-40, 180, -4], // 19 yollar birleşir
-  [-86, 180, -3], // 20 sağ viraj (kuzey)
-  [-107, 172, -3],
-  [-115, 150, -2],
-  [-115, 118, 0], // 23 buzlu şikan
-  [-97, 95, 1],
-  [-97, 72, 2],
-  [-115, 48, 2],
-  [-115, 26, 2], // 27 sağ viraj (doğu)
-  [-107, 7, 1],
-  [-86, 0, 0],
+  [152, 180, -4],
+  [127, 180, -4], // MOUTH: ana yol sola kıvrılıp gölü dolanır; kestirme göl üstünden düz gider
 ];
+const SHORE = shore(127, 180, -4);
+/** Kıyı yolunun başı (kestirme ağzı) ve sonu (birleşme) kontrol noktası indeksleri. */
+const MOUTH = NORTH_EAST.length - 1;
+const JOIN = MOUTH + SHORE.length;
+const WEST: [number, number, number][] = [
+  [-94, 180, -3], // JOIN+1 sağ viraj (kuzey)
+  [-115, 172, -3],
+  [-123, 150, -2],
+  [-123, 118, 0], // JOIN+4 buzlu şikan
+  [-105, 95, 1],
+  [-105, 72, 2],
+  [-123, 48, 2],
+  [-123, 26, 2], // sağ viraj (doğu)
+  [-115, 7, 1],
+  [-94, 0, 0],
+];
+/** Ana pist kontrol noktaları [x, z, y]: saat yönünde (x doğu, z güney). */
+const POINTS: [number, number, number][] = [...NORTH_EAST, ...SHORE, ...WEST];
 
 /** Donmuş göl (elips): ana yolun dolandığı koyun içi ve kuzeye taşan kısmı. */
-const LAKE = { x: 42, z: 188, rx: 80, rz: 33 };
+const LAKE = { x: 38, z: 186, rx: 84, rz: 31 };
 const LAKE_Y = -5.05;
 const lakeF = (x: number, z: number) => ((x - LAKE.x) / LAKE.rx) ** 2 + ((z - LAKE.z) / LAKE.rz) ** 2;
 
@@ -83,21 +109,21 @@ export const snow: TrackDef = {
     { kind: 'items', at: 7, off: 8 },
     // Güneydoğu virajı: iç yarısı buz (iç çizgi kısa ama kaygan; dış çizgi temiz).
     { kind: 'ice', at: 8, off: -12, len: 52, d: 4, w: 8 },
-    { kind: 'items', at: 19, off: 12 },
-    { kind: 'ramp', at: 22, off: 8, len: 10, h: 1.7 },
+    { kind: 'items', at: JOIN, off: 14 },
+    { kind: 'ramp', at: JOIN + 3, off: 8, len: 10, h: 1.7 },
     // Şikan: yolun tamamı buz.
-    { kind: 'ice', at: 23, off: -6, len: 62 },
+    { kind: 'ice', at: JOIN + 4, off: -6, len: 62 },
   ],
   // Donmuş göl: ana yol kıyıyı dolanırken (sola kıvrılıp geri döner) dar buz yol göl üstünden düz geçer.
   // Bütünü buz: fren basmadan da kayar, dar (ana yolun %44'ü). Kazanç ölçümü notes.md'de.
   shortcuts: [
     {
-      from: { at: 12, off: -4, d: 4.5 },
-      to: { at: 19, off: 6, d: 4.5 },
+      from: { at: MOUTH, off: -4, d: 4.5 },
+      to: { at: JOIN, off: 6, d: 4.5 },
       via: [
-        [94, 175, -4],
-        [42, 173, -4],
-        [-10, 175, -4],
+        [92, 175, -4],
+        [38, 173, -4],
+        [-16, 175, -4],
       ],
       halfWidth: 3.5,
       features: [{ kind: 'ice', at: 1, off: -2, len: 185 }],

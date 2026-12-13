@@ -53,7 +53,9 @@ export async function runRace(browser, base, { cars = 8, track = 'forest' } = {}
   });
   if (z.speedZones) check(z.pad > 0 && z.speed >= z.pad, `hız şeridi boost verdi (${z.pad} kez)`);
   if (z.branches) {
-    check(z.cutIn > 0 && z.cutOut >= z.cutIn - z.onBranch, `kestirme kullanıldı (${z.cutIn} giriş, ${z.cutOut} çıkış)`);
+    // Kestirmedeyken gruba geri getirilen/düşen araç ana piste konur (cutOut saymaz): fark bu sayıyı aşmamalı.
+    const moved = r.stats.catchups + r.stats.falls;
+    check(z.cutIn > 0 && z.cutOut + moved >= z.cutIn - z.onBranch, `kestirme kullanıldı (${z.cutIn} giriş, ${z.cutOut} çıkış)`, `geri getirme+düşme ${moved}, kestirmede ${z.onBranch}`);
     check(z.cutDrift < 1, 'kestirmeden çıkışta ilerleme ana pistle tutarlı', `sapma ${z.cutDrift.toFixed(2)} m`);
   }
   check(z.lapsOk, 'bitirenlerin ilerlemesi 3 tur');

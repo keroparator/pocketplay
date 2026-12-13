@@ -1,5 +1,6 @@
 // Roket Ralli — ana ekran (3B). Oyunun tüm durumu burada hesaplanır (otoriter host).
-// Akış: select → (giriş uçuşu) countdown → race → results.
+// Akış: select → intro (açılış turu, yönetici atlayabilir) → countdown → race → results (kürsü).
+// Sunum anları (sayım, BAŞLA, SON TUR, bitiş, kürsü) events.ts yayıncısından da duyurulur (ses kancası).
 import * as THREE from 'three';
 import { connectScreen, type GamePlayer } from '@pocketplay/sdk';
 import { PLAYER_COLORS } from '@pocketplay/protocol';
@@ -15,9 +16,11 @@ import {
 import { ItemBoxes, itemBand, pickItem, Rockets, rollItem } from './items';
 import { botThink } from './bots';
 import { CarView } from './car';
-import { INTRO_TIME, RaceCamera, type CamMode } from './camera';
+import { INTRO_TIME, introShotAt, RaceCamera, type CamMode } from './camera';
+import { events, type RaceEventName } from './events';
+import { Podium } from './podium';
 import { MechFx, Particles } from './fx';
-import { Hud } from './hud';
+import { esc, Hud } from './hud';
 import { clamp } from './util';
 import { createPads, KEYBOARD_ID } from './input';
 import { createMenu } from './menu';
@@ -29,7 +32,11 @@ const DEFS: TrackDef[] = [forest, desert];
 const TRACKS: TrackInfo[] = DEFS.map((d) => d.info);
 const COUNTDOWN = 3;
 const FINISH_GRACE = 20;
+/** Yarış bitince kürsüye geçmeden önce kısa bekleme (son bitiren kendi bitişini görsün). */
+const END_HOLD = 1.5;
 const RESULTS_TIME = 25;
+/** Açılış turu başında yanlışlıkla atlamayı önleyen kısa süre (gerçek zaman, sn). */
+const INTRO_SKIP_GUARD = 0.4;
 /** Lider bu kadar öndeyse ve araç kadraj dışındaysa gruba geri getirilir. */
 const CATCHUP_GAP = 170;
 /** Kadraj dışındaki araç ancak bu kadar gerideyse ve bu kadar süre dışarıda kaldıysa geri getirilir.
@@ -50,11 +57,13 @@ scene.add(particles.points);
 const mechFx = new MechFx(particles);
 scene.add(mechFx.wind);
 const hud = new Hud(document.getElementById('hud')!);
+const podium = new Podium(document.getElementById('hud')!);
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.cam.aspect = innerWidth / innerHeight;
   camera.cam.updateProjectionMatrix();
+  podium.resize(innerWidth / innerHeight);
 }
 addEventListener('resize', resize);
 resize();
@@ -106,7 +115,16 @@ let firstFinish: number | null = null;
 let finishCount = 0;
 let lastLapShown = false;
 let lastCount = 0;
+let introIdx = -1;
+let introAt = 0;
+let endAt: number | null = null;
 let results: { id: string; name: string; color: string; place: number; time: number | null }[] = [];
+/** Test ve hata ayıklama için son sunum olayları. */
+const eventLog: { type: RaceEventName; t: number; data: unknown }[] = [];
+events.onAny((type, data) => {
+  eventLog.push({ type, t: Math.round(raceTime * 100) / 100, data });
+  if (eventLog.length > 200) eventLog.shift();
+});
 const carById = (id: string) => cars.find((c) => c.id === id);
 const adminId = () => (players.find((p) => p.admin) ?? players[0])?.id;
 const adminName = () => (players.find((p) => p.id === adminId())?.name ?? 'Yönetici');
@@ -143,7 +161,7 @@ function goSelect() {
   menu.reset();
   loadTrack(sel);
   clearCars();
-  hud.hideResults();
+  podium.hide();
   hud.setRaceVisible(false);
   hud.clearEvents();
   refreshSelect();
@@ -206,13 +224,55 @@ function startRace() {
   finishCount = 0;
   lastLapShown = false;
   lastCount = 0;
+  introIdx = -1;
+  introAt = performance.now();
+  endAt = null;
   phase = 'intro';
   phaseT = INTRO_TIME;
   hud.hideSelect();
-  hud.hideResults();
+  podium.hide();
+  hud.clearEvents();
   hud.setRaceVisible(true);
+  hud.setPanelsVisible(false);
+  hud.intro({ title: cur.track.def.info.title, laps: LAPS, skipKey: sdk.standalone ? 'Enter' : 'A' });
   camera.snap();
+  events.emit('intro', { track: cur.track.def.info.id });
+  if (params.get('intro') === '0') skipIntro(true);
   syncAll(true);
+}
+
+/** Açılış turunu bitir: doğrudan geri sayıma (kamera yarış pozuna atlar). */
+function skipIntro(force = false) {
+  if (phase !== 'intro' || (!force && performance.now() - introAt < INTRO_SKIP_GUARD * 1000)) return;
+  events.emit('introSkip', {});
+  camera.snap();
+  startCountdown();
+}
+
+function startCountdown() {
+  phase = 'countdown';
+  phaseT = COUNTDOWN;
+  lastCount = 0;
+  hud.intro(null);
+  hud.setTagsBig(false);
+  hud.setPanelsVisible(true);
+  setFogScale(1);
+  syncAll(true);
+}
+
+function setFogScale(k: number) {
+  const f = scene.fog as THREE.Fog | null;
+  if (!f || !cur) return;
+  const env = cur.track.def.env;
+  f.near = env.fogNear * k;
+  f.far = env.fogFar * k;
+}
+
+function resultsFoot() {
+  const left = Math.max(0, Math.ceil(phaseT));
+  return sdk.standalone
+    ? `<b>Enter</b> tekrar · ${left} sn`
+    : `<b>${esc(adminName())}</b> A ile tekrar yarışır · menüye dönüş ${left} sn`;
 }
 
 function endRace() {
@@ -221,7 +281,8 @@ function endRace() {
   results = rank().map((c) => ({ id: c.id, name: c.name, color: c.color, place: c.place, time: c.finished }));
   hud.setRaceVisible(false);
   hud.clearEvents();
-  hud.showResults(results, phaseT, adminName(), sdk.standalone);
+  events.emit('raceEnd', { results });
+  podium.show(results, { title: cur.track.def.info.title, env: cur.track.def.env, foot: resultsFoot() });
   syncAll(true);
 }
 
@@ -255,6 +316,7 @@ function useItem(c: Car | undefined) {
     c.shield = SHIELD_TIME;
     c.activeMax = SHIELD_TIME;
   } else giveBoost(c, 'turbo');
+  events.emit('item', { id: c.id, kind, action: 'use' });
   syncOne(c.id, true);
 }
 
@@ -265,6 +327,7 @@ function giveItem(c: Car) {
   c.itemT = 0.6 + Math.random() * 1.6;
   particles.burst(c.pos.clone().setY(c.pos.y + 1.5), 0xffc933, 10, 6, 0.6, 0.5, 1);
   send(c, { got: kind });
+  events.emit('item', { id: c.id, kind, action: 'got' });
   syncOne(c.id, true);
 }
 
@@ -316,31 +379,41 @@ function step(dt: number) {
   pads.apply(cars, now);
   if (phase === 'intro') {
     phaseT -= dt;
-    if (phaseT <= 0) {
-      phase = 'countdown';
-      phaseT = COUNTDOWN;
+    const { index, shot } = introShotAt(INTRO_TIME - phaseT);
+    if (index !== introIdx) {
+      introIdx = index;
+      hud.setTagsBig(shot === 'cars');
+      hud.introTitle(index < 2);
+      // Genel çekimde pistin tamamı görünsün: sis geçici olarak uzağa.
+      setFogScale(shot === 'overview' ? 2.2 : 1);
+      events.emit('introShot', { shot, index });
     }
+    if (phaseT <= 0) startCountdown();
   } else if (phase === 'countdown') {
     phaseT -= dt;
     const n = Math.ceil(phaseT);
     if (n !== lastCount && n > 0) {
       lastCount = n;
-      hud.count(String(n));
+      hud.countdown(n);
+      events.emit('countdown', { n });
       syncAll(true);
     }
     if (phaseT <= 0) {
       phase = 'race';
-      hud.count('BAŞLA!');
+      hud.countdown(0);
+      events.emit('go', {});
       syncAll(true);
     }
   } else if (phase === 'race') raceTime += dt;
   else if (phase === 'results') {
+    // Kürsü: araçlar artık görünmüyor, simülasyon durur; yalnız süre işler.
     phaseT -= dt;
-    if (Math.ceil(phaseT) !== Math.ceil(phaseT + dt)) hud.showResults(results, phaseT, adminName(), sdk.standalone);
+    if (Math.ceil(phaseT) !== Math.ceil(phaseT + dt)) podium.setFoot(resultsFoot());
     if (phaseT <= 0) finishGame();
+    return;
   }
 
-  const racing = phase === 'race' || phase === 'results';
+  const racing = phase === 'race';
   for (const c of cars) {
     if (!c.bot && now - c.inAt > 1200) {
       c.inS = 0;
@@ -369,6 +442,7 @@ function step(dt: number) {
       send(c, { fin: c.place });
       hud.toast(`${c.name} bitirdi · ${c.place}.`, c.color);
       if (finishCount === 1) hud.banner(`${c.name} kazandı!`, false, 2.2);
+      events.emit('finish', { id: c.id, name: c.name, place: c.place, time: raceTime, bot: c.bot });
       particles.burst(c.pos.clone().setY(c.pos.y + 2), 0xffc933, 30, 12, 1, 1, 1.2);
       syncOne(c.id, true);
       continue;
@@ -378,15 +452,18 @@ function step(dt: number) {
       c.lastLap = true;
       send(c, { last: 1 });
       if (!lastLapShown) {
+        // Tek duyuru: lider son tura girince (ilk giren her zaman lider).
         lastLapShown = true;
-        hud.banner('SON TUR!', true, 2);
+        hud.announce('SON TUR', 1.8);
+        events.emit('lastLap', { id: c.id, name: c.name });
       }
     }
   }
   rank();
   const humans = cars.filter((c) => !c.bot);
   const base = humans.length ? humans : cars;
-  if (base.every((c) => c.finished != null) || (firstFinish != null && raceTime - firstFinish > FINISH_GRACE)) endRace();
+  if (endAt == null && (base.every((c) => c.finished != null) || (firstFinish != null && raceTime - firstFinish > FINISH_GRACE))) endAt = raceTime + END_HOLD;
+  if (endAt != null && raceTime >= endAt) endRace();
 }
 
 /** Micro Machines kuralı: kadraj dışında kalan ve çok geride olan araç, grubun arkasına geri konur. */
@@ -444,7 +521,10 @@ function padState(id: string): PadState {
     st.bots = fillBots;
     st.botN = botList().length;
   }
-  if (phase === 'intro') st.count = 3;
+  if (phase === 'intro') {
+    st.count = 3;
+    st.intro = true;
+  }
   if (phase === 'countdown') st.count = Math.max(1, Math.ceil(phaseT));
   if (c) {
     const active = c.shield > 0 ? 'shield' : c.turbo > 0 ? 'turbo' : null;
@@ -516,6 +596,7 @@ const pads = createPads(sdk, {
   useItem,
   menu,
   pause: (on) => (paused = on),
+  skipIntro: () => skipIntro(),
 });
 
 // Doğrudan açıldığında: klavye (pad olarak, input.ts) + botlar (geliştirme/deneme).
@@ -539,6 +620,12 @@ const tagPos = new THREE.Vector3();
 function render(dt: number) {
   if (!cur) return;
   time += dt;
+  if (podium.active) {
+    // Kürsü kendi küçük sahnesini çizer; pist sahnesi ve etiketler çizilmez.
+    hud.tick(dt);
+    podium.frame(dt, renderer, innerWidth, innerHeight);
+    return;
+  }
   const alpha = clamp(acc / STEP, 0, 1);
   for (const v of views.values()) v.update(alpha, dt, time);
   cur.boxes.render(time);
@@ -560,15 +647,15 @@ function render(dt: number) {
   particles.update(dt);
 
   const subjects = cars.map((c) => ({ car: c, pos: views.get(c.id)!.root.position }));
-  const mode: CamMode =
-    phase === 'select' ? 'orbit' : phase === 'intro' ? 'intro' : phase === 'results' || phase === 'done' ? 'results' : cars.length === 1 ? 'solo' : 'group';
+  const mode: CamMode = phase === 'select' ? 'orbit' : phase === 'intro' ? 'intro' : cars.length === 1 ? 'solo' : 'group';
   camera.update(dt, time, mode, subjects, INTRO_TIME - phaseT);
   catchUpCheck(dt);
   hud.tick(dt);
 
   // İsim etiketleri her karede; tablo ve harita 10 Hz.
   const W = innerWidth, H = innerHeight;
-  const showTags = phase === 'countdown' || phase === 'race';
+  // Açılış turunda etiketler yalnız araç tanıtımı ve gridde.
+  const showTags = phase === 'countdown' || phase === 'race' || (phase === 'intro' && introIdx >= 2);
   hud.setTags(
     cars.map((c) => {
       const v = views.get(c.id)!;
@@ -635,6 +722,16 @@ requestAnimationFrame(frame);
     get track() { return cur.track; },
     get raceTime() { return raceTime; },
     get results() { return results; },
+    /** Açılış turunda kalan süre / sayımda kalan saniye. */
+    get phaseT() { return phaseT; },
+    /** Sayımda gösterilen rakam (3, 2, 1; yarışta 0). */
+    get count() { return phase === 'countdown' ? lastCount : phase === 'race' ? 0 : null; },
+    get introShot() { return phase === 'intro' ? introShotAt(INTRO_TIME - phaseT).shot : null; },
+    get podium() { return { active: podium.active, entries: podium.entries }; },
+    /** Son sunum olayları (events.ts), sırayla: { type, t: raceTime, data }. */
+    eventLog,
+    skipIntro: () => skipIntro(),
+    podiumObj: podium,
     stats,
     /** Mekanik sayaçları: boost kaynakları, driftler, eşya bantları (tuning.ts). */
     mech,

@@ -4,12 +4,36 @@
 // - mesafe: herkesin kadraja sığması için gereken en küçük uzaklık (yatay/dikey görüş açısından hesaplanır)
 // Tüm değerler kritik sönümlü yaylarla izlenir; arazi kamerayı yukarı iter (asla içine girmez).
 import * as THREE from 'three';
+import type { IntroShot } from './events';
 import type { Car } from './physics';
 import type { World } from './world';
 import { clamp, lerp, smoothstep, Spring } from './util';
 
-export type CamMode = 'orbit' | 'intro' | 'group' | 'solo' | 'results';
-export const INTRO_TIME = 2.8;
+export type CamMode = 'orbit' | 'intro' | 'group' | 'solo';
+
+/**
+ * Açılış turu (plan #4): genel çekim → atlama üstünden alçak geçiş → araç tanıtımı (isimlerle) →
+ * grid (yarış kamerasına süzülür). Süreler eski planın 2,0/1,8/1,7/1,0 önerisine yakın; tanıtım
+ * 8 araç okunabilsin diye biraz uzun.
+ */
+export const INTRO_SHOTS: readonly { shot: IntroShot; dur: number }[] = [
+  { shot: 'overview', dur: 1.9 },
+  { shot: 'feature', dur: 1.7 },
+  { shot: 'cars', dur: 2.2 },
+  { shot: 'grid', dur: 1.0 },
+];
+export const INTRO_TIME = INTRO_SHOTS.reduce((a, b) => a + b.dur, 0);
+
+/** Açılış turunun t anındaki çekimi ve çekim içindeki ilerleme (0..1). */
+export function introShotAt(t: number) {
+  let t0 = 0;
+  for (let i = 0; i < INTRO_SHOTS.length; i++) {
+    const d = INTRO_SHOTS[i].dur;
+    if (t < t0 + d || i === INTRO_SHOTS.length - 1) return { index: i, shot: INTRO_SHOTS[i].shot, u: clamp((t - t0) / d, 0, 1) };
+    t0 += d;
+  }
+  return { index: 0, shot: INTRO_SHOTS[0].shot, u: 0 };
+}
 
 export interface CamSubject {
   car: Car;
@@ -93,19 +117,13 @@ export class RaceCamera {
       this.applyPose(pos, ahead, dt, 58, snap);
       return;
     }
-    if (mode === 'results') {
-      const c0 = track.at(0);
-      const a = time * 0.12;
-      const pos = this.tmp.set(c0.x + Math.cos(a) * 42, c0.y + 20, c0.z + Math.sin(a) * 42);
-      this.applyPose(pos, this.tmp2.set(c0.x, c0.y + 2, c0.z), dt, 54, snap);
-      return;
-    }
 
     // ---- grup / tek oyuncu hedefi (giriş sırasında da hesaplanır ki geçiş yumuşak olsun)
     let focus = subjects.filter((x) => x.car.finished == null && x.car.respawn <= 0);
     if (!focus.length) focus = subjects.filter((x) => x.car.respawn <= 0);
     if (!focus.length) focus = subjects;
-    const solo = mode === 'solo' || (subjects.length === 1 && mode !== 'intro');
+    // Tek araçta açılış turu da tek oyuncu pozuna süzülür (sayımda kamera kıpırdamasın).
+    const solo = mode === 'solo' || subjects.length === 1;
 
     if (solo && focus.length) {
       const c = focus[0].car;
@@ -175,23 +193,82 @@ export class RaceCamera {
     let fov = this.fov.x;
     const pos = this.tmp.copy(this.groupPos);
     const look = this.tmp2.copy(this.groupLook);
+    let cut = false;
     if (mode === 'intro') {
-      // Sinematik giriş: pistin ilerisinden yüksekten başlayıp gruba doğru süzülür.
-      const t = clamp(introT / INTRO_TIME, 0, 1);
-      const e = 1 - Math.pow(1 - t, 3);
-      const s = lerp(260, 10, e);
-      const p = track.at(s);
-      const sx = -p.tz, sz = p.tx;
-      const side = lerp(34, 6, e);
-      const ip = new THREE.Vector3(p.x + sx * side, p.y + lerp(60, 12, e), p.z + sz * side);
-      const il = track.world(s - lerp(70, 22, e), 0, new THREE.Vector3());
-      const k = smoothstep(0.72, 1, t);
-      pos.lerpVectors(ip, pos, k);
-      look.lerpVectors(il, look, k);
-      fov = lerp(50, fov, k);
-    }
-    this.applyPose(pos, look, dt, fov, false);
+      const { index, u } = introShotAt(introT);
+      cut = index !== this.introIdx;
+      this.introIdx = index;
+      if (index < 3) fov = this.introPose(index, u, subjects, pos, look);
+      else {
+        // Grid: tanıtımın son karesinden yarış kamerasına (sayımda sabit duracak poz) süzül.
+        const f2 = this.introPose(2, 1, subjects, this.ip, this.il);
+        const k = smoothstep(0, 1, u);
+        pos.lerpVectors(this.ip, pos, k);
+        look.lerpVectors(this.il, look, k);
+        fov = lerp(f2, fov, k);
+      }
+    } else this.introIdx = -1;
+    this.applyPose(pos, look, dt, fov, cut || snap);
   }
+
+  private introIdx = -1;
+  private ip = new THREE.Vector3();
+  private il = new THREE.Vector3();
+
+  /** Açılış çekimi i'nin u anındaki pozu; FOV döner. */
+  private introPose(i: number, u: number, subjects: CamSubject[], pos: THREE.Vector3, look: THREE.Vector3) {
+    const track = this.world!.track;
+    if (i === 0) {
+      // Genel çekim: pistin tamamı, yüksekten yavaş dönüş.
+      const b = track.bounds;
+      const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2, cy = (b.minY + b.maxY) / 2;
+      const span = Math.max(b.maxX - b.minX, b.maxZ - b.minZ);
+      const p0 = track.at(0);
+      const a = Math.atan2(p0.z - cz, p0.x - cx) + 0.5 + lerp(-0.14, 0.14, u);
+      const R = span * lerp(0.62, 0.55, u);
+      pos.set(cx + Math.cos(a) * R, cy + span * 0.46, cz + Math.sin(a) * R);
+      look.set(cx, cy - span * 0.05, cz);
+      return 52;
+    }
+    if (i === 1) {
+      const g = track.gaps[0];
+      if (g) {
+        // Atlama: boşluğun yarığının içinden alçak yan çekim (yarıkta ağaç yok), bakış rampadan
+        // karşı kıyıya kayar; kamera hafifçe yaklaşır.
+        const m = track.at((g.s0 + g.s1) / 2);
+        const sx = -m.tz, sz = m.tx;
+        const off = lerp(34, 24, u), along = lerp(-6, 4, u);
+        pos.set(m.x + sx * off + m.tx * along, m.base + lerp(10, 6.5, u), m.z + sz * off + m.tz * along);
+        const q = track.at(lerp(g.rampS - 6, g.s1 + 8, u));
+        look.set(q.x, q.base + 1.2, q.z);
+        return 50;
+      }
+      // Atlama yoksa rampa ya da köprü: yolun üstünden alçak geçiş.
+      const [s0, s1] = featureSpan(track);
+      const s = lerp(s0, s1, u);
+      const p = track.at(s);
+      const h = Math.max(p.y, p.base);
+      pos.set(p.x + p.tz * track.hw * 0.35, h + 8.5, p.z - p.tx * track.hw * 0.35);
+      const q = track.at(s + 24);
+      look.set(q.x, Math.max(q.y, q.base) - 1, q.z);
+      return 58;
+    }
+    // Araç tanıtımı: gridin yanından, arkadan öne doğru alçak kaydırma; isimler okunur.
+    let back = 0, front = -Infinity;
+    for (const f of subjects) {
+      back = Math.min(back, f.car.dist);
+      front = Math.max(front, f.car.dist);
+    }
+    if (!Number.isFinite(front)) front = 0;
+    const s = lerp(back - 3, front + 1, smoothstep(0, 1, u) * 0.85 + u * 0.15);
+    const p = track.at(s);
+    const side = track.hw + 3.5;
+    pos.set(p.x - p.tz * side - p.tx * 4, p.y + 5.2, p.z + p.tx * side - p.tz * 4);
+    const q = track.at(s + 3);
+    look.set(q.x, q.y + 0.6, q.z);
+    return 46;
+  }
+
 
   private applyPose(pos: THREE.Vector3, look: THREE.Vector3, dt: number, fov: number, snap: boolean) {
     const w = this.world!;
@@ -224,4 +301,13 @@ export class RaceCamera {
     }
     this.cam.updateMatrixWorld();
   }
+}
+
+/** Atlama boşluğu olmayan pistte öne çıkan yer (s aralığı): rampa > köprü. */
+function featureSpan(track: World['track']): [number, number] {
+  const r = track.ramps[0];
+  if (r) return [r.s0 - 30, r.s1 + 20];
+  const b = track.bridges[0];
+  if (b) return [b.s0 - 30, b.s1 + 10];
+  return [track.L * 0.3, track.L * 0.3 + 50];
 }

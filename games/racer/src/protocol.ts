@@ -29,6 +29,8 @@ export interface PadState {
   botN?: number;
   /** countdown: kalan saniye (3,2,1). */
   count?: number;
+  /** Açılış turu sürüyor (geri sayımdan önce; yönetici A ile atlar). */
+  intro?: boolean;
   place: number;
   n: number;
   lap: number;

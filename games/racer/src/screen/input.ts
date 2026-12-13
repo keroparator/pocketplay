@@ -1,6 +1,7 @@
 // Roket Ralli — ortak kumanda adaptörü (ince katman, fizik/eşya mantığı yok).
 // Girdi: ←→ direksiyon (steer -1/0/1), ↓ ve B fren (drift = fren + yön, fizik tarafında),
-// ↑ boş, A eşya. Menü fazlarında yöneticinin basışları oyun menüsüne gider.
+// ↑ boş, A eşya. Menü fazlarında yöneticinin basışları oyun menüsüne gider; açılış turunda
+// yöneticinin A'sı (klavyede B de) turu atlar.
 // Çıkış: oyuncu durumundan kumanda görünümü (açık tuşlar, A'da eşya ikonu, B'de fren) ve
 // oyuncu olaylarından titreşim.
 import type { PadConfig, ScreenGame } from '@pocketplay/sdk';
@@ -19,6 +20,8 @@ export interface PadsCtx {
   useItem(c: Car | undefined): void;
   menu: Menu;
   pause(on: boolean): void;
+  /** Açılış turunu atla (yalnız yönetici). */
+  skipIntro(): void;
 }
 
 const NONE = { up: false, down: false, left: false, right: false, a: false, b: false };
@@ -27,6 +30,8 @@ const NONE = { up: false, down: false, left: false, right: false, a: false, b: f
 export function padConfig(st: PadState): PadConfig {
   if (st.phase === 'select') return st.admin ? { enabled: { b: false } } : { enabled: NONE };
   if (st.phase === 'results') return st.admin ? { enabled: { ...NONE, a: true } } : { enabled: NONE };
+  // Açılış turu: yalnız yöneticinin A'sı açık (atlar); ekranda küçük "A · Geç" göstergesi.
+  if (st.intro) return st.admin ? { enabled: { ...NONE, a: true } } : { enabled: NONE };
   // Geri sayım ve yarış. Aracı olmayan (yarış ortasında katılan) ve bitiren izler.
   if (!st.place || st.fin) return { enabled: NONE };
   const cfg: PadConfig = { enabled: { up: false, a: !!st.item }, b: { icon: 'brake' } };
@@ -50,6 +55,8 @@ export function createPads(sdk: ScreenGame, ctx: PadsCtx) {
     const phase = ctx.phase();
     if (phase === 'select' || phase === 'results') {
       if (ctx.isAdmin(pid)) ctx.menu.press(pressed);
+    } else if (phase === 'intro') {
+      if (ctx.isAdmin(pid) && (pressed.includes('a') || pressed.includes('b'))) ctx.skipIntro();
     } else if (pressed.includes('a')) ctx.useItem(ctx.car(pid));
   });
   sdk.onPause(ctx.pause);

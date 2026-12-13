@@ -1,5 +1,6 @@
-// Ekran HUD'u (HTML overlay): sıralama, tur, afiş, bildirim, geri sayım, isim etiketleri,
-// mini harita, pist seçimi ve sonuçlar. Sade, TV'den okunur.
+// Ekran HUD'u (HTML overlay): sıralama, tur, afiş, bildirim, geri sayım ve başlangıç ışıkları,
+// SON TUR duyurusu, açılış turu yazısı, isim etiketleri, mini harita, pist seçimi. Sade, TV'den
+// okunur. Sonuç/kürsü ekranı podium.ts'de.
 import './hud.css';
 import type { ItemKind, TrackInfo } from '../protocol';
 import { fmtTime } from './util';
@@ -12,7 +13,7 @@ export const ICONS: Record<ItemKind, string> = {
   turbo: '<svg viewBox="0 0 24 24"><path fill="#ffc933" d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg>',
 };
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const h = (cls: string, html = '') => {
   const e = document.createElement('div');
   e.className = cls;
@@ -48,21 +49,29 @@ export class Hud {
   private bannerEl = h('banner');
   private toasts = h('toasts');
   private countEl = h('count');
+  private lightsEl = h('lights', '<i></i><i></i><i></i>');
+  private announceEl = h('announce', '<span></span>');
+  private introEl = h('intro hidden');
   private tagsEl = h('tags');
   private mini = h('minimap panel');
   private selectEl = h('select hidden');
-  private resultsEl = h('results hidden');
   private tags = new Map<string, HTMLElement>();
   private bannerT = 0;
+  private announceT = 0;
   private miniDots = new Map<string, SVGCircleElement>();
   private standKey = '';
 
   constructor(private root: HTMLElement) {
-    root.append(this.tagsEl, this.stand, this.lap, this.mini, this.bannerEl, this.toasts, this.countEl, this.selectEl, this.resultsEl);
+    root.append(this.tagsEl, this.stand, this.lap, this.mini, this.introEl, this.bannerEl, this.announceEl, this.toasts, this.lightsEl, this.countEl, this.selectEl);
   }
 
   setRaceVisible(on: boolean) {
     for (const e of [this.stand, this.lap, this.mini, this.tagsEl]) e.classList.toggle('hidden', !on);
+  }
+
+  /** Yalnız sıralama, tur ve harita panelleri (açılış turunda gizli, etiketler kalır). */
+  setPanelsVisible(on: boolean) {
+    for (const e of [this.stand, this.lap, this.mini]) e.classList.toggle('hidden', !on);
   }
 
   // ---------------------------------------------------- seçim
@@ -121,21 +130,68 @@ export class Hud {
     this.lap.innerHTML = `<div class="l">TUR</div><div class="v">${lap}<small>/${laps}</small></div><div class="t">${fmtTime(time)}</div>`;
   }
 
-  count(text: string | null) {
-    if (!text) {
+  /**
+   * Geri sayım (yalnız büyük ekranda): 3, 2, 1 rakamı ekran yüksekliğinin ~%30'u; başlangıç
+   * ışıkları her rakamda bir lamba yakar (kırmızı), 0 = BAŞLA: üçü birden yeşil. null = gizle.
+   */
+  countdown(n: number | null) {
+    clearTimeout(this.countTimer);
+    if (n == null) {
       this.countEl.className = 'count';
+      this.lightsEl.className = 'lights';
       return;
     }
-    this.countEl.textContent = text;
+    const go = n <= 0;
+    this.countEl.textContent = go ? 'BAŞLA!' : String(n);
     this.countEl.className = 'count';
     void this.countEl.offsetWidth;
-    this.countEl.className = `count on${text.length > 1 ? ' go' : ''}`;
-    clearTimeout(this.countTimer);
-    this.countTimer = window.setTimeout(() => (this.countEl.className = 'count'), 950);
+    this.countEl.className = `count on${go ? ' start' : ''}`;
+    this.lightsEl.className = `lights on ${go ? 'green' : `n${4 - n}`}`;
+    if (go) this.countTimer = window.setTimeout(() => this.countdown(null), 1000);
   }
   private countTimer = 0;
 
+  /** Herkesi ilgilendiren kısa duyuru (SON TUR): ekranı boydan geçen şerit, time sn. */
+  announce(text: string, time = 1.8) {
+    // Duyuru sürerken üstteki olay afişi kapanır (aynı yerde üst üste binmesin).
+    this.bannerEl.className = 'banner';
+    this.bannerT = 0;
+    this.announceT = time;
+    const span = this.announceEl.firstElementChild as HTMLElement;
+    span.textContent = text;
+    this.announceEl.className = 'announce';
+    void this.announceEl.offsetWidth;
+    this.announceEl.style.setProperty('--dur', `${time}s`);
+    this.announceEl.className = 'announce on';
+  }
+
+  /**
+   * Açılış turu yazısı: köşede pist adı ve tur sayısı, sağ altta sessiz atlama göstergesi.
+   * null = gizle.
+   */
+  intro(info: { title: string; laps: number; skipKey: string } | null) {
+    if (!info) {
+      this.introEl.classList.add('hidden');
+      return;
+    }
+    this.introEl.innerHTML = `<div class="ttl"><h1>${esc(info.title)}</h1><p>${info.laps} tur</p></div><div class="skip"><b>${esc(info.skipKey)}</b>Geç</div>`;
+    this.introEl.classList.remove('hidden', 'notitle');
+  }
+
+  /** Açılış turunda pist adı yalnız ilk çekimlerde (araç tanıtımında isimlere yer kalsın). */
+  introTitle(on: boolean) {
+    this.introEl.classList.toggle('notitle', !on);
+  }
+
+  /** Araç tanıtımında isim etiketleri büyük. */
+  setTagsBig(on: boolean) {
+    if (this.tagsEl.classList.contains('big') === on) return;
+    this.tagsEl.classList.toggle('big', on);
+    this.tagSize.clear();
+  }
+
   banner(text: string, accent = false, time = 1.8) {
+    if (this.announceT > 0) return this.toast(text);
     this.bannerEl.textContent = text;
     this.bannerEl.className = `banner on${accent ? ' accent' : ''}`;
     this.bannerT = time;
@@ -150,6 +206,7 @@ export class Hud {
   }
 
   tick(dt: number) {
+    if (this.announceT > 0) this.announceT -= dt;
     if (this.bannerT > 0) {
       this.bannerT -= dt;
       if (this.bannerT <= 0) this.bannerEl.className = 'banner';
@@ -245,26 +302,15 @@ export class Hud {
     }
   }
 
-  // ---------------------------------------------------- sonuçlar
-  /** Afiş ve bildirimleri temizle (faz değişiminde). */
+  // ---------------------------------------------------- faz değişimi
+  /** Afiş, bildirim, sayım ve duyuruları temizle (faz değişiminde). */
   clearEvents() {
     this.toasts.innerHTML = '';
     this.bannerEl.className = 'banner';
     this.bannerT = 0;
-    this.count(null);
-  }
-
-  showResults(rows: { name: string; color: string; place: number; time: number | null }[], left: number, adminName: string, standalone: boolean) {
-    this.resultsEl.classList.remove('hidden');
-    const list = rows
-      .map((r) => `<div class="r"><span class="pl">${r.place}.</span><span class="dot" style="background:${r.color}"></span><span>${esc(r.name)}</span><span class="tm">${r.time != null ? fmtTime(r.time) : 'bitiremedi'}</span></div>`)
-      .join('');
-    const foot = standalone
-      ? `<b>Enter</b> tekrar · ${Math.ceil(left)} sn`
-      : `<b>${esc(adminName)}</b> A ile tekrar yarışır · menüye dönüş ${Math.ceil(left)} sn`;
-    this.resultsEl.innerHTML = `<div class="box panel"><h2>Sonuçlar</h2>${list}<div class="foot">${foot}</div></div>`;
-  }
-  hideResults() {
-    this.resultsEl.classList.add('hidden');
+    this.announceEl.className = 'announce';
+    this.announceT = 0;
+    this.countdown(null);
+    this.intro(null);
   }
 }

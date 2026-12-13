@@ -71,6 +71,18 @@ const WHEELS: [number, number][] = [
   [-1.0, -0.98],
 ];
 
+/** Hareketsiz araç modeli (kürsü için): gövde + tekerlekler, burun +x yönünde, tekerlekler yerde. */
+export function carModel(color: string) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(bodyGeo(color), vcMat));
+  for (const [x, z] of WHEELS) {
+    const w = new THREE.Mesh(wheelGeo, vcMat);
+    w.position.set(x, 0.52, z);
+    g.add(w);
+  }
+  return g;
+}
+
 export class CarView {
   root = new THREE.Group();
   body = new THREE.Group();

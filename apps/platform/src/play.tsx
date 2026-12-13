@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { PAD_KEYS, PLAYER_COLORS, padFromBits, type PadIcon, type PlayerInfo } from '@pocketplay/protocol';
 import { goPin, rejoin, send, useSession, type RoomState, type Snap } from './pad/session';
 import { MessageScreen, NameScreen, PinScreen } from './pad/join';
-import { Banner, Lobby, PlayersSheet, Toast, TopBar } from './pad/room';
+import { Banner, ColorSheet, Lobby, PlayersSheet, Toast, TopBar } from './pad/room';
 import { TestPad } from './pad/test';
 import { PadScreen, type PadLook } from './pad/gamepad';
 import { MenuNav, PadWire } from './pad/pad-link';
@@ -76,33 +76,54 @@ function Screen({ s }: { s: Snap }) {
 function Room({ s }: { s: Snap }) {
   const room = s.room!;
   const me = room.players.find((p) => p.id === s.pid)!;
-  const [sheet, setSheet] = useState(false);
+  const [sheet, setSheet] = useState<'players' | 'color' | null>(null);
   const canManage = me.admin && (room.phase === 'lobby' || room.phase === 'menu');
+  // Renk lobide (ekranda seçici) ve menüde (adına dokununca panel) değişir; oyunda değişmez.
+  const canColor = room.phase === 'menu';
   // Faz ya da yetki değişince panel kapanır (ekran altında değişmiş olur).
-  useEffect(() => setSheet(false), [canManage, room.phase]);
+  useEffect(() => setSheet(null), [canManage, room.phase]);
 
   if (room.phase === 'menu' || (room.phase === 'game' && room.game)) {
     return (
       <>
-        <LivePad s={s} room={room} me={me} onPlayers={canManage ? () => setSheet(true) : undefined} />
+        <LivePad
+          s={s}
+          room={room}
+          me={me}
+          onPlayers={canManage ? () => setSheet('players') : undefined}
+          onMe={canColor ? () => setSheet('color') : undefined}
+        />
         <Banner s={s} />
-        {sheet && canManage && <PlayersSheet room={room} me={me} onClose={() => setSheet(false)} />}
+        {sheet === 'players' && canManage && <PlayersSheet room={room} me={me} onClose={() => setSheet(null)} />}
+        {sheet === 'color' && canColor && <ColorSheet room={room} me={me} onClose={() => setSheet(null)} />}
       </>
     );
   }
 
   return (
     <div class="screen room" style={{ '--me': me.color }}>
-      <TopBar me={me} link={s.link} onPlayers={canManage ? () => setSheet(true) : undefined} />
+      <TopBar me={me} link={s.link} onPlayers={canManage ? () => setSheet('players') : undefined} />
       <Banner s={s} />
       {room.phase === 'test' ? <TestPad s={s} me={me} /> : <Lobby room={room} me={me} />}
-      {sheet && canManage && <PlayersSheet room={room} me={me} onClose={() => setSheet(false)} />}
+      {sheet === 'players' && canManage && <PlayersSheet room={room} me={me} onClose={() => setSheet(null)} />}
     </div>
   );
 }
 
 /** Menü ve oyun fazı: ortak kumanda. Menüde yön/A/B gezinmeye, oyunda pad paketine dönüşür. */
-function LivePad({ s, room, me, onPlayers }: { s: Snap; room: RoomState; me: PlayerInfo; onPlayers?: () => void }) {
+function LivePad({
+  s,
+  room,
+  me,
+  onPlayers,
+  onMe,
+}: {
+  s: Snap;
+  room: RoomState;
+  me: PlayerInfo;
+  onPlayers?: () => void;
+  onMe?: () => void;
+}) {
   const game = room.phase === 'game';
   const out = useRef<PadWire | MenuNav | null>(null);
   useEffect(() => {
@@ -133,6 +154,7 @@ function LivePad({ s, room, me, onPlayers }: { s: Snap; room: RoomState; me: Pla
       onPad={(bits, down) => out.current?.set(bits, down)}
       onSys={(a) => send({ t: 'sys', a })}
       onPlayers={onPlayers}
+      onMe={onMe}
     />
   );
 }

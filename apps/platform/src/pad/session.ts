@@ -1,7 +1,7 @@
 // Kumanda oturumu: katılma akışı + ControllerNet. Bileşenlerden bağımsız küçük bir mağaza.
 import { useEffect, useState } from 'preact/hooks';
 import { ControllerNet, checkRoom, type ControllerStatus } from '@pocketplay/net';
-import { CODE_RE, type CtrlMsg, type HostMsg, type LinkKind, type Phase } from '@pocketplay/protocol';
+import { CODE_RE, PLAYER_COLORS, type CtrlMsg, type HostMsg, type LinkKind, type Phase } from '@pocketplay/protocol';
 import { watchVersion } from '../version';
 
 export type RoomState = Extract<HostMsg, { t: 'state' }>;
@@ -174,6 +174,30 @@ let prevPhase: Phase | null = null;
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 let noticeId = 0;
 
+// ------------------------------------------------------------------ renk
+// Renk tercihi isimle birlikte bu telefonda saklanır. Yalnız elle seçilen renk (ya da hiç kayıt
+// yokken ilk verilen) kaydedilir: kayıtlı renk alınmış olduğu için en yakın boş renk verildiyse
+// tercih bozulmaz, sonraki girişte yine istenir. Çakışmayı ana ekran çözer.
+const COLOR_KEY = 'pp.color';
+let wantColor: string | null = null;
+
+function savedColor(): string {
+  const c = local.get(COLOR_KEY) ?? '';
+  return PLAYER_COLORS.includes(c) ? c : '';
+}
+
+function rememberColor(c: string) {
+  local.set(COLOR_KEY, c);
+  if (net) net.color = c;
+}
+
+/** Lobide/menüde renk seç. Ana ekran alınmış rengi reddeder (eski renk kalır). */
+export function chooseColor(c: string) {
+  if (!PLAYER_COLORS.includes(c)) return;
+  wantColor = c;
+  send({ t: 'color', c });
+}
+
 const poke = watchVersion(() => snap.room?.phase !== 'game');
 
 export function send(m: CtrlMsg, fast = false) {
@@ -194,6 +218,13 @@ function stopNet() {
 }
 
 function onRoomState(m: RoomState) {
+  const me = m.players.find((p) => p.id === snap.pid);
+  if (me) {
+    if (wantColor === me.color) {
+      wantColor = null;
+      rememberColor(me.color);
+    } else if (!savedColor()) rememberColor(me.color);
+  }
   if (m.phase !== prevPhase) {
     if (m.phase === 'test') {
       send({
@@ -224,6 +255,7 @@ function startNet(name: string) {
   session.set('pp.room', code);
   requestWakeLock();
   set({ stage: 'live', name, nameError: '', checking: false, status: 'connecting', link: 'connecting', room: null, rtt: null });
+  wantColor = null;
   net = new ControllerNet(code, snap.pid, name, {
     msg(m) {
       if (gen !== netGen) return;
@@ -255,7 +287,7 @@ function startNet(name: string) {
         set({ status: s });
       }
     },
-  });
+  }, savedColor());
 }
 
 // ------------------------------------------------------------------ eylemler

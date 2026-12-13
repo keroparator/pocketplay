@@ -534,6 +534,70 @@ body[data-phase='menu'] .banner {
   opacity: 0.5;
 }
 
+/* ------------------------------------------------------------ renk seçici */
+
+/* 8 renk; alınmışlar soluk (içinde sahibinin baş harfi), seçili olan beyaz halkalı. */
+.colors {
+  display: grid;
+  grid-template-columns: repeat(4, 52px);
+  gap: var(--s3);
+  justify-content: center;
+}
+.swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--c);
+  color: var(--bg);
+  font-size: var(--fs-md);
+  font-weight: var(--w-black);
+  transition:
+    transform var(--t-fast) var(--ease),
+    box-shadow var(--t-med) var(--ease);
+}
+.swatch:active {
+  transform: scale(0.92);
+}
+.swatch:focus-visible {
+  outline: none;
+}
+.swatch.on {
+  box-shadow:
+    0 0 0 3px var(--bg),
+    0 0 0 6px var(--text);
+}
+.swatch.on .ic {
+  width: 26px;
+  height: 26px;
+}
+.swatch.taken {
+  opacity: 0.28;
+  cursor: default;
+}
+.color-sheet .colors {
+  padding: var(--s4) 0 var(--s2);
+  grid-template-columns: repeat(8, 48px);
+}
+.color-sheet .swatch {
+  width: 48px;
+  height: 48px;
+}
+.me-btn {
+  border: 0;
+  background: none;
+  padding: 0 var(--s2) 0 0;
+  border-radius: var(--r-pill);
+  text-align: left;
+}
+.me-btn:active {
+  background: var(--surface);
+}
+
 /* ------------------------------------------------------------ oyuncular paneli */
 
 .sheet-wrap {
@@ -747,7 +811,7 @@ body[data-phase='menu'] .banner {
   .lobby {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas: 'btn hint' 'btn chips';
+    grid-template-areas: 'btn colors' 'btn hint' 'btn chips';
     align-content: center;
     justify-content: center;
     column-gap: var(--s6);
@@ -763,6 +827,17 @@ body[data-phase='menu'] .banner {
     align-self: end;
     text-align: left;
   }
+  .lobby .colors {
+    grid-area: colors;
+    align-self: end;
+    justify-content: start;
+    grid-template-columns: repeat(8, 48px);
+    gap: var(--s2);
+  }
+  .lobby .swatch {
+    width: 48px;
+    height: 48px;
+  }
   .lobby .chips {
     grid-area: chips;
     align-self: start;
@@ -777,6 +852,14 @@ body[data-phase='menu'] .banner {
   }
   .ping-value {
     font-size: var(--fs-2xl);
+  }
+}
+
+/* Küçük yatay telefonda renkler iki sıra. */
+@media (orientation: landscape) and (max-height: 520px) and (max-width: 720px) {
+  .lobby .colors,
+  .color-sheet .colors {
+    grid-template-columns: repeat(4, 48px);
   }
 }
 

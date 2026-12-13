@@ -1,7 +1,7 @@
-// Odadaki ortak parçalar: üst şerit, şerit uyarısı, bildirim, lobi, oyuncular paneli.
+// Odadaki ortak parçalar: üst şerit, şerit uyarısı, bildirim, lobi, renk seçici, oyuncular paneli.
 import { useEffect, useState } from 'preact/hooks';
-import type { LinkKind, PlayerInfo } from '@pocketplay/protocol';
-import { buzz, send, type RoomState, type Snap } from './session';
+import { PLAYER_COLORS, type LinkKind, type PlayerInfo } from '@pocketplay/protocol';
+import { buzz, chooseColor, send, type RoomState, type Snap } from './session';
 import { IconCheck, IconClose, IconCrown, IconUsers } from './icons';
 
 export const linkText = (k: LinkKind) => (k === 'p2p' ? 'P2P' : k === 'relay' ? 'Aktarım' : 'Bağlanıyor');
@@ -76,10 +76,61 @@ export function Toast({ s }: { s: Snap }) {
 
 // ------------------------------------------------------------------ lobi
 
+/** 8 renk: alınmışlar soluk ve seçilemez (içinde sahibinin baş harfi), seçili olan vurgulu. */
+export function ColorPicker({ room, me }: { room: RoomState; me: PlayerInfo }) {
+  const owner = new Map(room.players.filter((p) => p.id !== me.id).map((p) => [p.color, p]));
+  return (
+    <div class="colors" role="radiogroup" aria-label="Rengin">
+      {PLAYER_COLORS.map((c, i) => {
+        const taken = owner.get(c);
+        const on = c === me.color;
+        return (
+          <button
+            key={c}
+            type="button"
+            role="radio"
+            class={`swatch${on ? ' on' : ''}${taken ? ' taken' : ''}`}
+            style={{ '--c': c }}
+            data-color={c}
+            disabled={!!taken}
+            aria-checked={on}
+            aria-label={taken ? `Renk ${i + 1} (${taken.name})` : `Renk ${i + 1}`}
+            onClick={() => {
+              if (on) return;
+              buzz(20);
+              chooseColor(c);
+            }}
+          >
+            {taken ? taken.name.slice(0, 1).toLocaleUpperCase('tr') : on ? <IconCheck /> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Menüde renk değiştirme paneli (üst şeritte kendi adına dokununca). */
+export function ColorSheet({ room, me, onClose }: { room: RoomState; me: PlayerInfo; onClose: () => void }) {
+  return (
+    <div class="sheet-wrap" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <section class="sheet color-sheet" role="dialog" aria-label="Rengin">
+        <header class="sheet-head">
+          <h2>Rengin</h2>
+          <button type="button" class="btn ghost icon" onClick={onClose} aria-label="Kapat">
+            <IconClose />
+          </button>
+        </header>
+        <ColorPicker room={room} me={me} />
+      </section>
+    </div>
+  );
+}
+
 export function Lobby({ room, me }: { room: RoomState; me: PlayerInfo }) {
   const others = room.players.filter((p) => p.id !== me.id);
   return (
     <main class="stage lobby">
+      <ColorPicker room={room} me={me} />
       <p class="hint">{room.starting ? 'Başlıyoruz!' : me.ready ? 'Diğerleri bekleniyor' : 'Hazır olunca dokun'}</p>
       <button
         type="button"

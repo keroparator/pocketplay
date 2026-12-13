@@ -34,6 +34,29 @@ export async function runRace(browser, base, { cars = 8, track = 'forest' } = {}
   const finished = r.results.filter((x) => x.time != null).length;
   check(r.results.length === cars, 'yarış bitti, sonuç tablosu dolu', `faz ${r.phase}, sonuç ${r.results.length}`);
   check(finished >= 1, `${finished}/${cars} araç bitirdi`);
+  // Zemin bölgeleri ve kestirme (Paket 9): hız şeridi boost verir; kestirme kullanılır ve tur sayımı bozulmaz.
+  const z = await page.evaluate(() => {
+    const R = window.__racer;
+    const m = R.mech;
+    return {
+      speedZones: R.track.zones.filter((x) => x.kind === 'speed').length,
+      branches: R.track.branches.length,
+      pad: m.boosts.pad,
+      speed: m.zones.speed,
+      cutIn: m.cutIn,
+      cutOut: m.cutOut,
+      cutDrift: m.cutDrift,
+      onBranch: R.cars.filter((c) => c.br >= 0).length,
+      // Bitiren her aracın ilerlemesi tam 3 tur (kestirme tur atlatmaz ya da eksiltmez).
+      lapsOk: R.cars.every((c) => c.finished == null || (c.dist >= R.track.L * R.tuning.LAPS && c.dist < R.track.L * (R.tuning.LAPS + 0.5))),
+    };
+  });
+  if (z.speedZones) check(z.pad > 0 && z.speed >= z.pad, `hız şeridi boost verdi (${z.pad} kez)`);
+  if (z.branches) {
+    check(z.cutIn > 0 && z.cutOut >= z.cutIn - z.onBranch, `kestirme kullanıldı (${z.cutIn} giriş, ${z.cutOut} çıkış)`);
+    check(z.cutDrift < 1, 'kestirmeden çıkışta ilerleme ana pistle tutarlı', `sapma ${z.cutDrift.toFixed(2)} m`);
+  }
+  check(z.lapsOk, 'bitirenlerin ilerlemesi 3 tur');
   log(
     `  · yarış ${r.time.toFixed(1)} sn (simülasyon ${sim} sn, gerçek ${((Date.now() - t0) / 1000).toFixed(1)} sn) · ` +
       Object.entries(r.stats)
@@ -42,6 +65,50 @@ export async function runRace(browser, base, { cars = 8, track = 'forest' } = {}
   );
   await page.evaluate(() => (window.__racer.paused = false));
   await shot(page, `race-${cars}-${track}`);
+  check(errors.length === 0, 'sayfa hatası yok', errors.slice(0, 5).join(' | '));
+  await page.context().close();
+}
+
+/**
+ * Zemin fiziği (Paket 9): pistin önüne geçici olarak tam genişlikte çamur ve keskin virajın girişine buz
+ * konur (yalnız fizik; çizim değişmez). Çamurda hız sınırı düşer, buzda fren basmadan da kayma olur
+ * (buz kendi başına boost vermez: boost kaynakları physics.ts `BoostSource`, buz yok).
+ */
+export async function runZones(browser, base, track = 'city') {
+  log(`\n[zemin] çamur ve buz fiziği · ${track}`);
+  const errors = [];
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  watchErrors(page, 'zemin', errors);
+  await page.goto(`${base}/games/racer/screen.html?auto=1&humans=0&bots=4&track=${track}&intro=0`);
+  await waitFor(() => page.evaluate(() => ['countdown', 'race'].includes(window.__racer?.phase)), 'yarış açılışı', 30_000);
+  const r = await page.evaluate(() => {
+    const R = window.__racer;
+    R.paused = true;
+    const t = R.track;
+    // İlk keskin viraj (|k| > 0.03): buz virajın 25 m önünden başlar.
+    let sharp = 60;
+    for (let s = 60; s < t.L; s += 2) if (Math.abs(t.at(s).k) > 0.03) { sharp = s; break; }
+    const mud = { kind: 'mud', s0: 25, len: 30, d0: -20, d1: 20 };
+    const ice = { kind: 'ice', s0: sharp - 25, len: 60, d0: -20, d1: 20 };
+    t.zones.unshift(mud, ice);
+    let mudV = 0, slide = 0;
+    for (let i = 0; i < 30 * 25; i++) {
+      R.simulate(1 / 30);
+      for (const c of R.cars) {
+        if (c.br >= 0) continue;
+        const into = t.wrap(c.s - mud.s0);
+        if (c.ground === 'mud' && into > 12 && into < mud.len) mudV = Math.max(mudV, c.v);
+        // Fren de drift de yokken kayma (hız yönü ile burun arasındaki açı).
+        if (c.ground === 'ice' && !c.drift && !c.inB) slide = Math.max(slide, Math.abs(Math.atan2(Math.sin(c.beta - c.psi), Math.cos(c.beta - c.psi))));
+      }
+      if (R.cars.every((c) => c.dist > ice.s0 + ice.len + 20)) break;
+    }
+    t.zones.splice(0, 2);
+    const T = R.tuning;
+    return { mudV, slide, mudLim: T.BOOST_SPEED * T.MUD_SPEED + 0.5, max: T.MAX_SPEED, zones: { ...R.mech.zones } };
+  });
+  check(r.zones.mud > 0 && r.mudV > 0 && r.mudV <= r.mudLim && r.mudV < r.max * 0.8, `çamurda yavaş (en hızlı ${r.mudV.toFixed(1)} m/s, sınır ${r.mudLim.toFixed(1)})`);
+  check(r.zones.ice > 0 && r.slide > 0.12, `buzda frensiz kendiliğinden kayma (en büyük kayma açısı ${r.slide.toFixed(2)} rad)`);
   check(errors.length === 0, 'sayfa hatası yok', errors.slice(0, 5).join(' | '));
   await page.context().close();
 }

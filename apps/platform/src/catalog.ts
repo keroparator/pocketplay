@@ -23,6 +23,14 @@ export const GAMES: GameEntry[] = [
     available: true,
     kind: 'tool',
   },
+  {
+    id: 'settings',
+    title: 'Ayarlar',
+    tagline: 'Grafik kalitesi, ses ve titreşim.',
+    accent: '#a1a1aa',
+    available: true,
+    kind: 'tool',
+  },
 ];
 
 // Kart görselleri (basit SVG).
@@ -32,5 +40,6 @@ export const GAME_ART: Record<string, string> = {
   quiz: `<svg viewBox="0 0 100 100"><path d="M32 36 a18 18 0 1 1 26 16 c-6 3 -8 6 -8 12" stroke="currentColor" stroke-width="11" fill="none" stroke-linecap="round"/><circle cx="50" cy="80" r="7" fill="currentColor"/></svg>`,
   draw: `<svg viewBox="0 0 100 100"><path d="M22 78 l8 -24 40 -40 16 16 -40 40z" fill="currentColor"/><path d="M22 78 l8 -24 16 16z" fill="#fff" opacity=".8"/></svg>`,
   test: `<svg viewBox="0 0 100 100"><path d="M14 62 h16 l8 -22 12 40 10 -30 6 12 h20" stroke="currentColor" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  settings: `<svg viewBox="0 0 100 100"><g stroke="currentColor" stroke-width="7" stroke-linecap="round"><path d="M16 28 h68"/><path d="M16 50 h68"/><path d="M16 72 h68"/></g><g fill="currentColor"><circle cx="34" cy="28" r="10"/><circle cx="66" cy="50" r="10"/><circle cx="44" cy="72" r="10"/></g></svg>`,
   sumo: `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="36" stroke="currentColor" stroke-width="8" fill="none"/><circle cx="40" cy="50" r="10" fill="currentColor"/><circle cx="62" cy="46" r="10" fill="#fff" opacity=".8"/></svg>`,
 };

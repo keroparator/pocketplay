@@ -43,14 +43,16 @@ export function TestPad({ s, me }: { s: Snap; me: PlayerInfo }) {
           <span class="ping-link">{linkText(s.rtt?.link ?? s.link)}</span>
         </section>
         <div class="test-actions">
-          {canVibrate ? (
+          {s.room?.settings?.vibration === false ? (
+            <p class="hint small">Titreşim kapalı (ana ekranda Ayarlar)</p>
+          ) : canVibrate ? (
             <button type="button" class="btn secondary" onClick={() => buzz([200, 100, 200])}>
               Titreşimi dene
             </button>
           ) : (
             <p class="hint small">Bu tarayıcı titreşimi desteklemiyor (iPhone'da Safari desteklemez)</p>
           )}
-          {canVibrate && lastBuzz && (
+          {canVibrate && lastBuzz && s.room?.settings?.vibration !== false && (
             <p class={`hint small buzz-diag ${lastBuzz.ok ? 'ok' : 'bad'}`} role="status">
               {lastBuzz.ok
                 ? 'Tarayıcı titreşimi kabul etti. Hissetmediysen telefon sessizde olabilir ya da sistem titreşimi kapalı olabilir.'
@@ -61,7 +63,12 @@ export function TestPad({ s, me }: { s: Snap; me: PlayerInfo }) {
           )}
           {me.admin && (
             <>
-              <button type="button" class="btn secondary" onClick={() => send({ t: 'buzzall' })}>
+              <button
+                type="button"
+                class="btn secondary"
+                disabled={s.room?.settings?.vibration === false}
+                onClick={() => send({ t: 'buzzall' })}
+              >
                 Herkesi titret
               </button>
               <button type="button" class="btn primary" onClick={() => send({ t: 'nav', k: 'back' })}>

@@ -83,7 +83,7 @@ function Room({ s }: { s: Snap }) {
   // Faz ya da yetki değişince panel kapanır (ekran altında değişmiş olur).
   useEffect(() => setSheet(null), [canManage, room.phase]);
 
-  if (room.phase === 'menu' || (room.phase === 'game' && room.game)) {
+  if (room.phase === 'menu' || room.phase === 'settings' || (room.phase === 'game' && room.game)) {
     return (
       <>
         <LivePad
@@ -110,7 +110,7 @@ function Room({ s }: { s: Snap }) {
   );
 }
 
-/** Menü ve oyun fazı: ortak kumanda. Menüde yön/A/B gezinmeye, oyunda pad paketine dönüşür. */
+/** Menü, ayarlar ve oyun fazı: ortak kumanda. Menüde/ayarlarda yön/A/B gezinmeye, oyunda pad paketine dönüşür. */
 function LivePad({
   s,
   room,
@@ -141,7 +141,15 @@ function LivePad({
         : { enabled: me.admin ? ALL_ON : ALL_OFF },
     [game, me.admin, JSON.stringify(room.pad)],
   );
-  const caption = game ? undefined : me.admin ? sel?.title : `${admin?.name ?? 'Yönetici'} seçiyor`;
+  const caption = game
+    ? undefined
+    : room.phase === 'settings'
+      ? me.admin
+        ? 'Ayarlar'
+        : `${admin?.name ?? 'Yönetici'} ayarlarda`
+      : me.admin
+        ? sel?.title
+        : `${admin?.name ?? 'Yönetici'} seçiyor`;
   return (
     <PadScreen
       me={me}

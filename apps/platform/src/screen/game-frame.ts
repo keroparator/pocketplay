@@ -1,8 +1,16 @@
 // Oyun iframe köprüsü: platform ↔ ana ekran oyunu (postMessage).
-import type { BridgeFromScreenGame, BridgeToScreenGame, GamePlayer, PadConfig } from '@pocketplay/protocol';
+import {
+  settingsToQuery,
+  type BridgeFromScreenGame,
+  type BridgeToScreenGame,
+  type GamePlayer,
+  type PadConfig,
+  type Settings,
+} from '@pocketplay/protocol';
 
 export interface GameFrameHandlers {
   players(): GamePlayer[];
+  settings(): Settings;
   /** Oyun bir oyuncunun (ya da '*' herkesin) kumanda görünümünü bildirdi. */
   setPad(to: string, cfg: PadConfig): void;
   buzz(to: string, p: number | number[]): void;
@@ -15,18 +23,20 @@ export class GameFrame {
     if (e.source !== this.el.contentWindow) return;
     const m = e.data as BridgeFromScreenGame;
     if (!m || typeof m !== 'object') return;
-    if (m.pp === 'ready') this.post({ pp: 'init', players: this.h.players() });
+    if (m.pp === 'ready') this.post({ pp: 'init', players: this.h.players(), settings: this.h.settings() });
     else if (m.pp === 'setpad' && typeof m.to === 'string' && m.cfg && typeof m.cfg === 'object') this.h.setPad(m.to, m.cfg);
     else if (m.pp === 'buzz' && typeof m.to === 'string') this.h.buzz(m.to, m.p);
     else if (m.pp === 'end') this.h.end(m.results);
   };
 
+  /** settings: açılıştaki ayarlar adres parametresi olarak da gider (oyun ilk satırından okur). */
   constructor(
     url: string,
+    settings: Settings,
     private h: GameFrameHandlers,
   ) {
     this.el = document.createElement('iframe');
-    this.el.src = url;
+    this.el.src = `${url}${url.includes('?') ? '&' : '?'}${settingsToQuery(settings)}`;
     this.el.allow = 'autoplay; fullscreen';
     window.addEventListener('message', this.onMsg);
   }
@@ -39,6 +49,9 @@ export class GameFrame {
   }
   pause(on: boolean) {
     this.post({ pp: 'pause', on });
+  }
+  settings(s: Settings) {
+    this.post({ pp: 'settings', settings: s });
   }
   players(list: GamePlayer[]) {
     this.post({ pp: 'players', players: list });

@@ -7,6 +7,7 @@ import { connected, host, nav, startHost } from './screen/host-state';
 import { useHost } from './screen/hooks';
 import { Lobby } from './screen/Lobby';
 import { Menu } from './screen/Menu';
+import { SettingsView } from './screen/SettingsView';
 import { TestView } from './screen/TestView';
 import { NetBar, Toast } from './screen/ui';
 
@@ -48,6 +49,7 @@ function App() {
       {h.phase === 'lobby' && <Lobby />}
       {h.phase === 'menu' && <Menu />}
       {h.phase === 'test' && <TestView />}
+      {h.phase === 'settings' && <SettingsView />}
       {h.phase === 'game' && <GameLayer />}
       {h.phase === 'game' && h.paused && <PauseOverlay />}
       <NetBar />
@@ -69,7 +71,14 @@ document.addEventListener('visibilitychange', () => void keepAwake());
 void keepAwake();
 
 // Klavye ile menü (geliştirme ve kumandasız kullanım).
-const KEYS: Record<string, NavKey> = { ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back' };
+const KEYS: Record<string, NavKey> = {
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  Enter: 'ok',
+  Escape: 'back',
+};
 window.addEventListener('keydown', (e) => {
   const k = KEYS[e.key];
   if (k && host.phase !== 'lobby') nav(k);

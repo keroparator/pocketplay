@@ -3,9 +3,12 @@
 // kumanda: yön + A + B + sistem tuşu); oyun yalnız pad durumunu okur ve tuş görünümünü bildirir.
 
 import {
+  DEFAULT_SETTINGS,
   PAD_KEYS,
   PAD_NONE,
+  normalizeSettings,
   padFromBits,
+  settingsFromQuery,
   type BridgeFromScreenGame,
   type BridgeToScreenGame,
   type GamePlayer,
@@ -14,10 +17,12 @@ import {
   type PadIcon,
   type PadKey,
   type PadState,
+  type GraphicsQuality,
+  type Settings,
 } from '@pocketplay/protocol';
 
-export type { GamePlayer, PadConfig, PadFace, PadIcon, PadKey, PadState };
-export { PAD_KEYS, PAD_NONE };
+export type { GamePlayer, GraphicsQuality, PadConfig, PadFace, PadIcon, PadKey, PadState, Settings };
+export { DEFAULT_SETTINGS, PAD_KEYS, PAD_NONE };
 
 /** Bu kadar süre paket gelmeyen pad bırakılmış sayılır (telefon koptu, sekme arka planda). */
 const PAD_STALE_MS = 1000;
@@ -45,6 +50,17 @@ export interface ScreenGame {
   vibrate(pid: string | '*', p: number | number[]): void;
   /** Yönetici sistem tuşuyla oyunu duraklattı / devam ettirdi. */
   onPause(fn: (paused: boolean) => void): void;
+  /**
+   * Platform ayarları (grafik kalitesi, ses, titreşim). İlk satırdan doğrudur: platform oyunu
+   * ayar parametreleriyle açar. Doğrudan açılışta adresten verilir: `?quality=low&sound=0&vibration=0`
+   * (verilmeyen varsayılan: yüksek, açık, açık). Grafik kalitesine otomatik geçiş yapılmaz.
+   */
+  settings(): Readonly<Settings>;
+  /**
+   * Ayar değişti (şimdilik ayarlar platform menüsünde değişir; ileride oyun sırasında da
+   * değişebilir). Yalnız gerçek değişiklikte çağrılır. Titreşim ayarını platform zaten uygular.
+   */
+  onSettings(fn: (s: Readonly<Settings>, prev: Readonly<Settings>) => void): void;
   /** Oyunu bitirir, platform menüye döner. */
   end(results?: unknown): void;
   /**
@@ -87,6 +103,16 @@ export function connectScreen(): ScreenGame {
   const playersFns: ((p: GamePlayer[]) => void)[] = [];
   const padFns: ((pid: string, s: Readonly<PadState>, pressed: readonly PadKey[]) => void)[] = [];
   const pauseFns: ((on: boolean) => void)[] = [];
+  const settingsFns: ((s: Readonly<Settings>, prev: Readonly<Settings>) => void)[] = [];
+  // Platform iframe'i ayar parametreleriyle açar; doğrudan açılışta elle verilir.
+  let settings: Readonly<Settings> = Object.freeze(settingsFromQuery(new URLSearchParams(location.search), DEFAULT_SETTINGS));
+  const setSettings = (v: unknown) => {
+    const next = Object.freeze(normalizeSettings(v, settings));
+    if (JSON.stringify(next) === JSON.stringify(settings)) return;
+    const prev = settings;
+    settings = next;
+    for (const f of settingsFns) f(next, prev);
+  };
   const pads = new Map<string, PadSlot>();
   const sentCfg = new Map<string, string>();
   const post = (m: BridgeFromScreenGame) => {
@@ -134,7 +160,10 @@ export function connectScreen(): ScreenGame {
     if (e.source !== window.parent || standalone) return;
     const m = e.data as BridgeToScreenGame;
     if (!m || typeof m !== 'object' || !('pp' in m)) return;
-    if (m.pp === 'init') startFns.forEach((f) => f(m.players));
+    if (m.pp === 'init') {
+      if (m.settings) setSettings(m.settings);
+      startFns.forEach((f) => f(m.players));
+    } else if (m.pp === 'settings') setSettings(m.settings);
     else if (m.pp === 'players') {
       // Ayrılanın padi bırakılır.
       for (const pid of pads.keys()) if (!m.players.some((p) => p.id === pid)) feed(pid, 0, null);
@@ -145,7 +174,7 @@ export function connectScreen(): ScreenGame {
 
   if (!standalone) queueMicrotask(() => post({ pp: 'ready' }));
 
-  return {
+  const api: ScreenGame = {
     standalone,
     onStart: (f) => startFns.push(f),
     onPlayers: (f) => playersFns.push(f),
@@ -162,6 +191,7 @@ export function connectScreen(): ScreenGame {
     },
     vibrate(pid, p) {
       if (standalone) {
+        if (!settings.vibration) return;
         try {
           navigator.vibrate?.(p);
         } catch {
@@ -172,6 +202,8 @@ export function connectScreen(): ScreenGame {
       post({ pp: 'buzz', to: pid, p });
     },
     onPause: (f) => pauseFns.push(f),
+    settings: () => settings,
+    onSettings: (f) => settingsFns.push(f),
     end: (results) => post({ pp: 'end', results }),
     bindKeyboard(pid) {
       if (!standalone) return;
@@ -204,4 +236,7 @@ export function connectScreen(): ScreenGame {
       }, 250);
     },
   };
+  // Test kancası (uçtan uca testler oyunun SDK'dan ne okuduğuna bakar). Oyun kodu kullanmaz.
+  (window as unknown as { __ppSdk?: ScreenGame }).__ppSdk = api;
+  return api;
 }

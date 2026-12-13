@@ -1,110 +1,207 @@
-// Oyun SDK'sı. Oyunlar platforma gömülmez: iframe içinde çalışır ve platformla
-// yalnız bu SDK (postMessage) üzerinden konuşur.
+// Oyun SDK'sı. Oyunlar platforma gömülmez: ana ekranda iframe içinde çalışır ve platformla
+// yalnız bu SDK (postMessage) üzerinden konuşur. Telefondaki kumandayı platform çizer (ortak
+// kumanda: yön + A + B + sistem tuşu); oyun yalnız pad durumunu okur ve tuş görünümünü bildirir.
 
-import type {
-  BridgeFromControllerGame,
-  BridgeFromScreenGame,
-  BridgeToControllerGame,
-  BridgeToScreenGame,
-  GamePlayer,
+import {
+  PAD_KEYS,
+  PAD_NONE,
+  padFromBits,
+  type BridgeFromScreenGame,
+  type BridgeToScreenGame,
+  type GamePlayer,
+  type PadConfig,
+  type PadFace,
+  type PadIcon,
+  type PadKey,
+  type PadState,
 } from '@pocketplay/protocol';
 
-export type { GamePlayer };
+export type { GamePlayer, PadConfig, PadFace, PadIcon, PadKey, PadState };
+export { PAD_KEYS, PAD_NONE };
 
-const inFrame = () => window.parent !== window;
-
-// ------------------------------------------------------------ Ana ekran tarafı
+/** Bu kadar süre paket gelmeyen pad bırakılmış sayılır (telefon koptu, sekme arka planda). */
+const PAD_STALE_MS = 1000;
 
 export interface ScreenGame {
   /** Platform dışında (doğrudan açılmış) çalışıyor mu? Test/klavye modu için. */
   readonly standalone: boolean;
   onStart(fn: (players: GamePlayer[]) => void): void;
+  /** Oyuncu listesi değişti (katılan, ayrılan, yönetici değişimi). */
   onPlayers(fn: (players: GamePlayer[]) => void): void;
-  /** Kumandadan gelen hızlı, kayıp olabilir girdi (en yenisi geçerli). */
-  onInput(fn: (pid: string, d: any) => void): void;
-  /** Kumandadan gelen güvenilir mesaj. */
-  onMessage(fn: (pid: string, d: any) => void): void;
-  send(pid: string, d: unknown): void;
-  broadcast(d: unknown): void;
+  /**
+   * Bir oyuncunun pad durumu değişti. `pressed`: bu güncellemede basılan tuşlar; iki paket
+   * arasında basılıp bırakılan kısa basışlar da burada gelir (o anda `state` içinde false olabilir).
+   * Yalnız değişiklikte çağrılır; sürekli durum için `pad(pid)` okunur.
+   */
+  onPad(fn: (pid: string, state: Readonly<PadState>, pressed: readonly PadKey[]) => void): void;
+  /** Oyuncunun şu anki pad durumu (bilinmiyorsa hepsi false). */
+  pad(pid: string): Readonly<PadState>;
+  /**
+   * Kumandanın görünümünü bildir: hangi tuşlar açık, A/B'de hangi ikon/etiket. '*' herkese
+   * (sonradan katılanlar dahil). Aynı ayar tekrar gönderilmez; her karede çağırmak serbest.
+   */
+  setPad(pid: string | '*', cfg: PadConfig): void;
+  /** Telefonu titret (navigator.vibrate biçimi). Platform titreşim ayarına uyar. */
+  vibrate(pid: string | '*', p: number | number[]): void;
+  /** Yönetici sistem tuşuyla oyunu duraklattı / devam ettirdi. */
+  onPause(fn: (paused: boolean) => void): void;
   /** Oyunu bitirir, platform menüye döner. */
   end(results?: unknown): void;
+  /**
+   * Klavyeyi bir oyuncunun padine bağla (yalnız doğrudan açılışta: geliştirme ve test).
+   * Oklar/WASD yön, Boşluk/Enter/K = A, J/X/Shift = B.
+   */
+  bindKeyboard(pid: string): void;
+}
+
+const KEYBOARD: Record<string, PadKey> = {
+  ArrowUp: 'up',
+  KeyW: 'up',
+  ArrowDown: 'down',
+  KeyS: 'down',
+  ArrowLeft: 'left',
+  KeyA: 'left',
+  ArrowRight: 'right',
+  KeyD: 'right',
+  Space: 'a',
+  Enter: 'a',
+  KeyK: 'a',
+  KeyJ: 'b',
+  KeyX: 'b',
+  ShiftLeft: 'b',
+  ShiftRight: 'b',
+};
+
+interface PadSlot {
+  bits: number;
+  n: number[] | null;
+  /** Kumanda sayfasının açılış kimliği; değişirse sayaçlar yeni başlangıç sayılır. */
+  e: number;
+  state: PadState;
+  at: number;
 }
 
 export function connectScreen(): ScreenGame {
-  const start: ((p: GamePlayer[]) => void)[] = [];
+  const standalone = window.parent === window;
+  const startFns: ((p: GamePlayer[]) => void)[] = [];
   const playersFns: ((p: GamePlayer[]) => void)[] = [];
-  const inputFns: ((pid: string, d: any) => void)[] = [];
-  const msgFns: ((pid: string, d: any) => void)[] = [];
-  const post = (m: BridgeFromScreenGame) => window.parent.postMessage(m, '*');
+  const padFns: ((pid: string, s: Readonly<PadState>, pressed: readonly PadKey[]) => void)[] = [];
+  const pauseFns: ((on: boolean) => void)[] = [];
+  const pads = new Map<string, PadSlot>();
+  const sentCfg = new Map<string, string>();
+  const post = (m: BridgeFromScreenGame) => {
+    if (!standalone) window.parent.postMessage(m, '*');
+  };
+
+  /** Bir pad paketi işle: durum değiştiyse ya da sayaç arttıysa olay üret. */
+  function feed(pid: string, bits: number, n: number[] | null, e = 0) {
+    const prev = pads.get(pid);
+    const now = performance.now();
+    const pressed: PadKey[] = [];
+    const base = n && prev?.n && prev.e === e ? prev.n : null;
+    for (let i = 0; i < PAD_KEYS.length; i++) {
+      const was = prev ? (prev.bits >> i) & 1 : 0;
+      const on = (bits >> i) & 1;
+      const counted = !!(base && ((n![i] ?? 0) - (base[i] ?? 0) + 256) % 256 > 0);
+      if (counted || (!was && on)) pressed.push(PAD_KEYS[i]);
+    }
+    if (prev && prev.bits === bits && !pressed.length) {
+      prev.at = now;
+      if (n) {
+        prev.n = n;
+        prev.e = e;
+      }
+      return;
+    }
+    const slot: PadSlot = {
+      bits,
+      n: n ?? prev?.n ?? null,
+      e: n ? e : (prev?.e ?? 0),
+      state: padFromBits(bits),
+      at: now,
+    };
+    pads.set(pid, slot);
+    for (const f of padFns) f(pid, slot.state, pressed);
+  }
+
+  // Paketi kesilen pad bırakılmış sayılır (takılı kalan direksiyon/fren olmasın).
+  setInterval(() => {
+    const now = performance.now();
+    for (const [pid, p] of pads) if (p.bits && now - p.at > PAD_STALE_MS) feed(pid, 0, p.n, p.e);
+  }, 250);
 
   window.addEventListener('message', (e) => {
-    if (e.source !== window.parent) return;
+    if (e.source !== window.parent || standalone) return;
     const m = e.data as BridgeToScreenGame;
     if (!m || typeof m !== 'object' || !('pp' in m)) return;
-    if (m.pp === 'init') start.forEach((f) => f(m.players));
-    else if (m.pp === 'players') playersFns.forEach((f) => f(m.players));
-    else if (m.pp === 'input') inputFns.forEach((f) => f(m.pid, m.d));
-    else if (m.pp === 'msg') msgFns.forEach((f) => f(m.pid, m.d));
+    if (m.pp === 'init') startFns.forEach((f) => f(m.players));
+    else if (m.pp === 'players') {
+      // Ayrılanın padi bırakılır.
+      for (const pid of pads.keys()) if (!m.players.some((p) => p.id === pid)) feed(pid, 0, null);
+      playersFns.forEach((f) => f(m.players));
+    } else if (m.pp === 'pad') feed(m.pid, m.s | 0, Array.isArray(m.n) ? m.n : null, m.e | 0);
+    else if (m.pp === 'pause') pauseFns.forEach((f) => f(!!m.on));
   });
 
-  const standalone = !inFrame();
   if (!standalone) queueMicrotask(() => post({ pp: 'ready' }));
 
   return {
     standalone,
-    onStart: (f) => start.push(f),
+    onStart: (f) => startFns.push(f),
     onPlayers: (f) => playersFns.push(f),
-    onInput: (f) => inputFns.push(f),
-    onMessage: (f) => msgFns.push(f),
-    send: (pid, d) => !standalone && post({ pp: 'send', to: pid, d }),
-    broadcast: (d) => !standalone && post({ pp: 'send', to: '*', d }),
-    end: (results) => !standalone && post({ pp: 'end', results }),
-  };
-}
-
-// ------------------------------------------------------------ Kumanda tarafı
-
-export interface ControllerGame {
-  readonly standalone: boolean;
-  onStart(fn: (me: GamePlayer) => void): void;
-  onMessage(fn: (d: any) => void): void;
-  /** Hızlı girdi (sürekli durum). Kaybolabilir; değişince ve periyodik gönder. */
-  input(d: unknown): void;
-  /** Güvenilir mesaj (tek seferlik basışlar). */
-  send(d: unknown): void;
-  /**
-   * Telefonu titret (navigator.vibrate biçimi). Platform içinde üst sayfa titretir; Chrome,
-   * kullanıcının henüz dokunmadığı iframe'in titreşimini engellediği için doğrudan çağırma.
-   */
-  vibrate(p: number | number[]): void;
-}
-
-export function connectController(): ControllerGame {
-  const start: ((me: GamePlayer) => void)[] = [];
-  const msgFns: ((d: any) => void)[] = [];
-  const post = (m: BridgeFromControllerGame) => window.parent.postMessage(m, '*');
-  window.addEventListener('message', (e) => {
-    if (e.source !== window.parent) return;
-    const m = e.data as BridgeToControllerGame;
-    if (!m || typeof m !== 'object' || !('pp' in m)) return;
-    if (m.pp === 'init') start.forEach((f) => f(m.me));
-    else if (m.pp === 'msg') msgFns.forEach((f) => f(m.d));
-  });
-  const standalone = !inFrame();
-  if (!standalone) queueMicrotask(() => post({ pp: 'ready' }));
-  return {
-    standalone,
-    onStart: (f) => start.push(f),
-    onMessage: (f) => msgFns.push(f),
-    input: (d) => !standalone && post({ pp: 'input', d }),
-    send: (d) => !standalone && post({ pp: 'send', d }),
-    vibrate: (p) => {
-      if (!standalone) return post({ pp: 'buzz', p });
-      try {
-        navigator.vibrate?.(p);
-      } catch {
-        /* desteklenmiyor */
+    onPad: (f) => padFns.push(f),
+    pad: (pid) => pads.get(pid)?.state ?? PAD_NONE,
+    setPad(pid, cfg) {
+      const json = JSON.stringify(cfg);
+      if (pid === '*') {
+        if (sentCfg.get('*') === json && sentCfg.size === 1) return;
+        sentCfg.clear();
+      } else if (sentCfg.get(pid) === json) return;
+      sentCfg.set(pid, json);
+      post({ pp: 'setpad', to: pid, cfg });
+    },
+    vibrate(pid, p) {
+      if (standalone) {
+        try {
+          navigator.vibrate?.(p);
+        } catch {
+          /* desteklenmiyor */
+        }
+        return;
       }
+      post({ pp: 'buzz', to: pid, p });
+    },
+    onPause: (f) => pauseFns.push(f),
+    end: (results) => post({ pp: 'end', results }),
+    bindKeyboard(pid) {
+      if (!standalone) return;
+      let bits = 0;
+      const n = PAD_KEYS.map(() => 0);
+      const set = (code: string, on: boolean) => {
+        const k = KEYBOARD[code];
+        if (!k) return false;
+        const i = PAD_KEYS.indexOf(k);
+        const next = on ? bits | (1 << i) : bits & ~(1 << i);
+        if (on && !(bits & (1 << i))) n[i] = (n[i] + 1) % 256;
+        if (next !== bits) {
+          bits = next;
+          feed(pid, bits, [...n]);
+        }
+        return true;
+      };
+      addEventListener('keydown', (e) => {
+        if (!e.repeat && set(e.code, true)) e.preventDefault();
+      });
+      addEventListener('keyup', (e) => set(e.code, false));
+      addEventListener('blur', () => {
+        bits = 0;
+        feed(pid, 0, [...n]);
+      });
+      // Klavyede tuş tutulurken paket gelmez; bayat sayılmasın.
+      setInterval(() => {
+        const p = pads.get(pid);
+        if (p) p.at = performance.now();
+      }, 250);
     },
   };
 }

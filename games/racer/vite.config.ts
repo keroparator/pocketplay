@@ -8,10 +8,8 @@ export default defineConfig({
     outDir: resolve(__dirname, '../../apps/platform/public/games/racer'),
     emptyOutDir: true,
     rollupOptions: {
-      input: {
-        screen: resolve(__dirname, 'screen.html'),
-        controller: resolve(__dirname, 'controller.html'),
-      },
+      // Kumandayı platform çizer (ortak kumanda); oyun yalnız ana ekran sayfası verir.
+      input: { screen: resolve(__dirname, 'screen.html') },
     },
   },
 });

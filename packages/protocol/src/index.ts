@@ -47,10 +47,41 @@ export interface GameEntry {
   /** Ör. "2–8 oyuncu" */
   players?: string;
   screenUrl?: string;
-  controllerUrl?: string;
 }
 
 export type NavKey = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back';
+
+// ------------------------------------------------------------ ortak kumanda (pad)
+
+/** Ortak kumandanın tuşları. Sıra kablo biçimindeki bit sırasıdır; değiştirme. */
+export const PAD_KEYS = ['up', 'down', 'left', 'right', 'a', 'b'] as const;
+export type PadKey = (typeof PAD_KEYS)[number];
+export type PadState = Record<PadKey, boolean>;
+
+/** A/B tuşunda gösterilebilen düz, tek renk ikonlar (platform çizer). */
+export type PadIcon = 'rocket' | 'shield' | 'turbo' | 'brake';
+
+export interface PadFace {
+  icon?: PadIcon;
+  /** Kısa etiket (ikon yoksa harfin yerine). */
+  label?: string;
+}
+
+/**
+ * Oyunun bir oyuncunun kumandası için bildirdiği görünüm. Düzen değişmez; oyun yalnız hangi
+ * tuşların açık olduğunu ve A/B yüzünü söyler. Her çağrı öncekinin yerine geçer.
+ */
+export interface PadConfig {
+  /** Verilmeyen tuş açıktır. false = sönük, basışı oyuna gitmez. */
+  enabled?: Partial<PadState>;
+  a?: PadFace;
+  b?: PadFace;
+}
+
+export const padBits = (s: PadState) => PAD_KEYS.reduce((m, k, i) => (s[k] ? m | (1 << i) : m), 0);
+export const padFromBits = (bits: number): PadState =>
+  Object.fromEntries(PAD_KEYS.map((k, i) => [k, !!(bits & (1 << i))])) as PadState;
+export const PAD_NONE: PadState = padFromBits(0);
 
 /** Host → kumanda */
 export type HostMsg =
@@ -61,11 +92,14 @@ export type HostMsg =
       code: string;
       players: PlayerInfo[];
       menu?: { selected: number; games: Pick<GameEntry, 'id' | 'title' | 'available' | 'kind'>[] };
-      game?: { id: string; title: string; controllerUrl: string };
+      game?: { id: string; title: string };
+      /** Oyun yönetici tarafından duraklatıldı (sistem menüsü açık). */
+      paused?: boolean;
+      /** Oyunun bu kumanda için bildirdiği görünüm (yoksa her tuş açık, harfler). */
+      pad?: PadConfig;
       starting?: boolean;
     }
   | { t: 'notice'; text: string }
-  | { t: 'g'; d: unknown }
   | { t: 'pi'; ts: number }
   /** Test modu: bu kumandanın ana ekranda ölçülen gecikmesi. */
   | { t: 'rtt'; ms: number; link: LinkKind }
@@ -76,8 +110,15 @@ export type HostMsg =
 export type CtrlMsg =
   | { t: 'ready'; v: boolean }
   | { t: 'nav'; k: NavKey }
-  | { t: 'g'; d: unknown }
-  | { t: 'gi'; d: unknown }
+  /**
+   * Pad durumu (hızlı kanal, kayıp olabilir): s = basılı tuşlar (PAD_KEYS bitleri),
+   * n = tuş başına basış sayacı (mod 256). Sayaç, iki paket arasında basılıp bırakılan
+   * kısa basışların kaybolmamasını sağlar. e = sayfa açılışına özgü rastgele sayı (sayfa
+   * yenilenip sayaç sıfırlanınca sahte basış sayılmasın). Değişince ve oyunda düzenli gönderilir.
+   */
+  | { t: 'pad'; s: number; n: number[]; e: number }
+  /** Sistem tuşu (yalnız yönetici, oyunda): menüyü aç (duraklat), devam, menüye dön. */
+  | { t: 'sys'; a: 'open' | 'resume' | 'exit' }
   | { t: 'po'; ts: number }
   /** Yönetici: oyuncuyu odadan çıkar. */
   | { t: 'kick'; pid: string }
@@ -110,28 +151,20 @@ export interface GamePlayer {
   id: string;
   name: string;
   color: string;
-  /** Odanın yöneticisi (ör. oyun içi seçimleri o yapar). */
+  /** Odanın yöneticisi (oyun içi menüyü o gezer). */
   admin?: boolean;
 }
 
 export type BridgeToScreenGame =
   | { pp: 'init'; players: GamePlayer[] }
   | { pp: 'players'; players: GamePlayer[] }
-  | { pp: 'input'; pid: string; d: unknown }
-  | { pp: 'msg'; pid: string; d: unknown };
+  /** Bir oyuncunun pad paketi (CtrlMsg 'pad' ile aynı alanlar). */
+  | { pp: 'pad'; pid: string; s: number; n: number[]; e: number }
+  /** Yönetici sistem menüsünü açtı/kapattı. */
+  | { pp: 'pause'; on: boolean };
 
 export type BridgeFromScreenGame =
   | { pp: 'ready' }
-  | { pp: 'send'; to: string; d: unknown }
+  | { pp: 'setpad'; to: string; cfg: PadConfig }
+  | { pp: 'buzz'; to: string; p: number | number[] }
   | { pp: 'end'; results?: unknown };
-
-export type BridgeToControllerGame =
-  | { pp: 'init'; me: GamePlayer }
-  | { pp: 'msg'; d: unknown };
-
-export type BridgeFromControllerGame =
-  | { pp: 'ready' }
-  | { pp: 'input'; d: unknown }
-  | { pp: 'send'; d: unknown }
-  /** Titreşimi üst sayfa yapsın: Chrome, dokunulmamış iframe'in titreşimini engelliyor. */
-  | { pp: 'buzz'; p: number | number[] };

@@ -78,8 +78,15 @@ canvas#c { display: block; width: 100vw; height: 100vh; }
 .hint b { color: var(--admin); }
 .players { display: flex; gap: 0.6rem; flex-wrap: wrap; justify-content: center; max-width: 70vw; }
 .players .p { display: flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.8rem; border-radius: 999px; background: rgb(28 28 32 / 0.85); font-size: 1.05rem; font-weight: 600; }
-.players .p.bots { color: #a1a1aa; font-weight: 500; }
-.players .p.bots.off { opacity: 0.6; }
+/* Menü odağı: yönetici ↑↓ ile satır seçer; odaktaki satır parlar. */
+.cards:not(.focus) .card.on { box-shadow: none; transform: none; }
+.opts { display: flex; gap: 1rem; align-items: center; }
+.opt, .go { display: flex; align-items: center; gap: 0.8rem; padding: 0.7rem 1.4rem; border-radius: 14px; background: rgb(28 28 32 / 0.9); border: 2px solid transparent; font-size: 1.3rem; font-weight: 700; transition: box-shadow 0.2s, border-color 0.2s; }
+.opt .k { color: var(--muted); font-weight: 500; }
+.opt.off .v { color: var(--muted); }
+.go { padding: 0.7rem 2.4rem; letter-spacing: 0.06em; font-weight: 800; }
+.opt.focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent), 0 0 36px rgb(255 90 54 / 0.45); }
+.go.focus { background: var(--accent); color: #1a0b06; box-shadow: 0 0 36px rgb(255 90 54 / 0.45); }
 .players .dot { width: 0.75rem; height: 0.75rem; border-radius: 50%; }
 
 /* Sonuçlar */

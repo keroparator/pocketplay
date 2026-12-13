@@ -1,13 +1,19 @@
-// Telefon (kumanda): PIN ya da QR ile odaya katılır, hazır verir, yöneticiyse menüyü ve
-// oyuncuları yönetir, test modunu çalıştırır, oyunda oyunun kumanda sayfasını iframe'de açar.
+// Telefon (kumanda): PIN ya da QR ile odaya katılır, hazır verir; menüde ve oyunda ortak
+// kumandayı gösterir (yönetici menüyü onunla gezer), test modunu çalıştırır.
+// Önizleme (ağsız): play.html?demo=race | menu  (ek: &admin=0, &item=rocket|shield|turbo|none, &paused=1)
 import './pad.css';
 import { render } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
-import { goPin, rejoin, useSession, type Snap } from './pad/session';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { PAD_KEYS, PLAYER_COLORS, padFromBits, type PadIcon, type PlayerInfo } from '@pocketplay/protocol';
+import { goPin, rejoin, send, useSession, type RoomState, type Snap } from './pad/session';
 import { MessageScreen, NameScreen, PinScreen } from './pad/join';
-import { Banner, Lobby, Menu, PlayersSheet, Toast, TopBar } from './pad/room';
+import { Banner, Lobby, PlayersSheet, Toast, TopBar } from './pad/room';
 import { TestPad } from './pad/test';
-import { ExitButton, GameFrame } from './pad/game';
+import { PadScreen, type PadLook } from './pad/gamepad';
+import { MenuNav, PadWire } from './pad/pad-link';
+
+const ALL_ON = padFromBits(0b111111);
+const ALL_OFF = padFromBits(0);
 
 function App() {
   const s = useSession();
@@ -75,12 +81,12 @@ function Room({ s }: { s: Snap }) {
   // Faz ya da yetki değişince panel kapanır (ekran altında değişmiş olur).
   useEffect(() => setSheet(false), [canManage, room.phase]);
 
-  if (room.phase === 'game' && room.game) {
+  if (room.phase === 'menu' || (room.phase === 'game' && room.game)) {
     return (
       <>
-        <GameFrame key={room.game.id} url={room.game.controllerUrl} me={me} />
-        {me.admin && <ExitButton />}
+        <LivePad s={s} room={room} me={me} onPlayers={canManage ? () => setSheet(true) : undefined} />
         <Banner s={s} />
+        {sheet && canManage && <PlayersSheet room={room} me={me} onClose={() => setSheet(false)} />}
       </>
     );
   }
@@ -89,16 +95,93 @@ function Room({ s }: { s: Snap }) {
     <div class="screen room" style={{ '--me': me.color }}>
       <TopBar me={me} link={s.link} onPlayers={canManage ? () => setSheet(true) : undefined} />
       <Banner s={s} />
-      {room.phase === 'test' ? (
-        <TestPad s={s} me={me} />
-      ) : room.phase === 'menu' ? (
-        <Menu room={room} me={me} />
-      ) : (
-        <Lobby room={room} me={me} />
-      )}
+      {room.phase === 'test' ? <TestPad s={s} me={me} /> : <Lobby room={room} me={me} />}
       {sheet && canManage && <PlayersSheet room={room} me={me} onClose={() => setSheet(false)} />}
     </div>
   );
 }
 
-render(<App />, document.getElementById('app')!);
+/** Menü ve oyun fazı: ortak kumanda. Menüde yön/A/B gezinmeye, oyunda pad paketine dönüşür. */
+function LivePad({ s, room, me, onPlayers }: { s: Snap; room: RoomState; me: PlayerInfo; onPlayers?: () => void }) {
+  const game = room.phase === 'game';
+  const out = useRef<PadWire | MenuNav | null>(null);
+  useEffect(() => {
+    const o = game ? new PadWire(send) : me.admin ? new MenuNav(send) : null;
+    out.current = o;
+    return () => o?.stop();
+  }, [game, me.admin]);
+
+  const admin = room.players.find((p) => p.admin);
+  const sel = room.menu?.games[room.menu.selected];
+  const look: PadLook = useMemo(
+    () =>
+      game
+        ? { enabled: { ...ALL_ON, ...room.pad?.enabled }, a: room.pad?.a, b: room.pad?.b }
+        : { enabled: me.admin ? ALL_ON : ALL_OFF },
+    [game, me.admin, JSON.stringify(room.pad)],
+  );
+  const caption = game ? undefined : me.admin ? sel?.title : `${admin?.name ?? 'Yönetici'} seçiyor`;
+  return (
+    <PadScreen
+      me={me}
+      link={s.link}
+      look={look}
+      caption={caption}
+      sys={game ? (me.admin ? 'on' : 'off') : 'none'}
+      paused={game && !!room.paused}
+      adminName={admin?.name}
+      onPad={(bits, down) => out.current?.set(bits, down)}
+      onSys={(a) => send({ t: 'sys', a })}
+      onPlayers={onPlayers}
+    />
+  );
+}
+
+/** Ağsız önizleme: kumandanın görünüşü ve dokunma alanları (bkz. dosya başı). */
+function PadDemo({ q }: { q: URLSearchParams }) {
+  const race = q.get('demo') !== 'menu';
+  const item = q.get('item') ?? 'rocket';
+  const [admin] = useState(q.get('admin') !== '0');
+  const [paused, setPaused] = useState(q.get('paused') === '1');
+  const [log, setLog] = useState('');
+  const me: PlayerInfo = {
+    id: 'demo',
+    name: 'Önizleme',
+    color: PLAYER_COLORS[Number(q.get('color') ?? 0) % PLAYER_COLORS.length],
+    ready: true,
+    admin,
+    connected: true,
+    link: 'p2p',
+    rtt: 12,
+  };
+  const look: PadLook = race
+    ? {
+        enabled: { ...ALL_ON, up: false, a: item !== 'none' },
+        a: item !== 'none' ? { icon: item as PadIcon } : undefined,
+        b: { icon: 'brake' },
+      }
+    : { enabled: admin ? ALL_ON : ALL_OFF };
+  useEffect(() => {
+    document.body.dataset.phase = race ? 'game' : 'menu';
+  }, []);
+  return (
+    <PadScreen
+      me={me}
+      link="p2p"
+      look={look}
+      caption={log || (race ? undefined : 'Roket Ralli')}
+      sys={race ? (admin ? 'on' : 'off') : 'none'}
+      paused={paused}
+      onPad={(bits, down) => {
+        const keys = (b: number) => PAD_KEYS.filter((_, i) => b & (1 << i)).join('+') || '—';
+        const line = `${keys(bits)} · basış ${keys(down)}`;
+        setLog(line);
+        (window as unknown as { __pad: unknown }).__pad = { bits, down, line };
+      }}
+      onSys={(a) => setPaused(a === 'open')}
+    />
+  );
+}
+
+const params = new URLSearchParams(location.search);
+render(params.has('demo') ? <PadDemo q={params} /> : <App />, document.getElementById('app')!);

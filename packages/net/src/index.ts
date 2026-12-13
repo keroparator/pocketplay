@@ -374,7 +374,7 @@ export class ControllerNet {
   private link?: Link;
   private dead = false;
   private retries = 0;
-  private fastQueued: unknown = null;
+  private fastQueued = new Map<string, CtrlMsg>();
   private fastTimer: ReturnType<typeof setTimeout> | null = null;
   private lastFast = 0;
   private p2pOk = typeof RTCPeerConnection !== 'undefined';
@@ -416,6 +416,8 @@ export class ControllerNet {
       if (ws !== this.ws) return;
       this.retries = 0;
       this.setStatus('open');
+      // WebRTC yoksa baştan aktarımdayız (rozet "Bağlanıyor"da kalmasın).
+      if (!this.p2pOk) this.setKind('relay');
     };
     ws.onmessage = (e) => {
       if (ws !== this.ws) return;
@@ -527,21 +529,22 @@ export class ControllerNet {
       this.raw({ m });
       return;
     }
-    // Aktarımda hızlı mesajları birleştir: en yenisi kazanır, en fazla 20 Hz.
+    // Aktarımda hızlı mesajları birleştir: her tür için en yenisi kazanır, en fazla 20 Hz.
+    // (Tür başına: pad paketi aynı pencereye düşen ping cevabını ya da tersini ezmesin.)
     const now = performance.now();
     if (now - this.lastFast >= RELAY_FAST_INTERVAL_MS && !this.fastTimer) {
       this.lastFast = now;
       this.raw({ m });
       return;
     }
-    this.fastQueued = m;
+    this.fastQueued.set(m.t, m);
     if (!this.fastTimer) {
       this.fastTimer = setTimeout(() => {
         this.fastTimer = null;
         this.lastFast = performance.now();
-        if (this.fastQueued) this.raw({ m: this.fastQueued });
-        this.fastQueued = null;
-      }, RELAY_FAST_INTERVAL_MS);
+        for (const q of this.fastQueued.values()) this.raw({ m: q });
+        this.fastQueued.clear();
+      }, Math.max(0, RELAY_FAST_INTERVAL_MS - (now - this.lastFast)));
     }
   }
 

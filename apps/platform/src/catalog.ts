@@ -10,7 +10,6 @@ export const GAMES: GameEntry[] = [
     available: true,
     players: '1–8 oyuncu',
     screenUrl: '/games/racer/screen.html',
-    controllerUrl: '/games/racer/controller.html',
   },
   { id: 'bomb', title: 'Bomba Pas', tagline: 'Patlamadan elinden çıkar.', accent: '#ff4d6d', available: false },
   { id: 'quiz', title: 'Bilgi Düellosu', tagline: 'Hızlı cevap, çok puan.', accent: '#4dabf7', available: false },

@@ -55,7 +55,7 @@ export function Menu() {
         <footer class="status">
           {admin ? (
             <>
-              <Crown /> <b>{admin.name}</b> seçiyor · telefonundaki ◀ ▶ ve SEÇ ile
+              <Crown /> <b>{admin.name}</b> seçiyor · kumandada yön ve A ile
             </>
           ) : (
             'Yönetici bekleniyor'

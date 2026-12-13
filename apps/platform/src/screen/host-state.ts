@@ -12,6 +12,7 @@ import {
   type GamePlayer,
   type HostMsg,
   type NavKey,
+  type PadConfig,
   type Phase,
   type PlayerInfo,
 } from '@pocketplay/protocol';
@@ -88,6 +89,8 @@ export const host = {
   selected: 0,
   frame: null as GameFrame | null,
   starting: false,
+  /** Yönetici sistem tuşuyla oyunu duraklattı. */
+  paused: false,
   reconnecting: false,
   toast: null as { id: number; text: string } | null,
 };
@@ -107,6 +110,9 @@ let toastId = 0;
 let tapId = 0;
 let versionCheck: (() => void) | undefined;
 const leaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Oyunun bildirdiği kumanda görünümü: oyuncuya özel, yoksa herkese ('*'). */
+const padCfg = new Map<string, PadConfig>();
+let padAll: PadConfig | undefined;
 
 export const ordered = () => [...host.players.values()].sort((a, b) => a.joinedAt - b.joinedAt);
 export const connected = () => ordered().filter((p) => p.connected);
@@ -170,10 +176,14 @@ function stateFor(pid: string): HostMsg {
       selected: host.selected,
       games: GAMES.map(({ id, title, available, kind }) => ({ id, title, available, kind })),
     },
-    game: current?.controllerUrl
-      ? { id: current.id, title: current.title, controllerUrl: current.controllerUrl }
-      : undefined,
+    game: current ? { id: current.id, title: current.title } : undefined,
+    paused: host.phase === 'game' && host.paused,
+    pad: host.phase === 'game' ? (padCfg.get(pid) ?? padAll) : undefined,
   };
+}
+
+function sendState(pid: string) {
+  if (host.players.get(pid)?.connected) net.send(pid, stateFor(pid));
 }
 
 function broadcastState() {
@@ -337,6 +347,7 @@ function dropPlayer(pid: string) {
   leaveTimers.delete(pid);
   host.players.delete(pid);
   live.delete(pid);
+  padCfg.delete(pid);
 }
 
 function rosterChanged() {
@@ -373,11 +384,16 @@ function onCtrl(pid: string, m: CtrlMsg) {
     case 'nav':
       if (p.admin) nav(m.k);
       break;
-    case 'gi':
-      host.frame?.input(pid, m.d);
+    case 'pad':
+      // Duraklatmada oyuna girdi gitmez (telefon da bırakılmış pad gönderir).
+      if (host.phase === 'game' && !host.paused && Array.isArray(m.n)) host.frame?.pad(pid, m.s | 0, m.n, m.e | 0);
       break;
-    case 'g':
-      host.frame?.message(pid, m.d);
+    case 'sys':
+      if (p.admin && host.phase === 'game') {
+        if (m.a === 'open') setPaused(true);
+        else if (m.a === 'resume') setPaused(false);
+        else if (m.a === 'exit') backToMenu();
+      }
       break;
     case 'kick':
       if (p.admin && m.pid !== pid) kick(m.pid);
@@ -426,7 +442,7 @@ function checkStart() {
   host.starting = !!startTimer;
 }
 
-/** Yönetici kumandası ya da klavye. Menüde yalnız sol/sağ/SEÇ. */
+/** Yönetici kumandası (ortak kumanda: yön, A = ok, B = back) ya da klavye. Menü yatay raf. */
 export function nav(k: NavKey) {
   if (host.phase === 'menu') {
     const n = GAMES.length;
@@ -451,11 +467,24 @@ function launch(g: GameEntry) {
     return;
   }
   current = g;
+  padCfg.clear();
+  padAll = undefined;
+  host.paused = false;
   host.frame = new GameFrame(g.screenUrl, {
     players: gamePlayers,
-    send(to, d) {
-      const m: HostMsg = { t: 'g', d };
-      if (to === '*') for (const p of connected()) net.send(p.id, m);
+    setPad(to, cfg) {
+      if (to === '*') {
+        padAll = cfg;
+        padCfg.clear();
+        for (const p of connected()) sendState(p.id);
+      } else if (host.players.has(to)) {
+        padCfg.set(to, cfg);
+        sendState(to);
+      }
+    },
+    buzz(to, p) {
+      const m: HostMsg = { t: 'buzz', p: typeof p === 'number' ? [p] : p };
+      if (to === '*') for (const q of connected()) net.send(q.id, m);
       else net.send(to, m);
     },
     end: backToMenu,
@@ -463,9 +492,19 @@ function launch(g: GameEntry) {
   setPhase('game');
 }
 
+function setPaused(on: boolean) {
+  if (host.paused === on) return;
+  host.paused = on;
+  host.frame?.pause(on);
+  changed();
+}
+
 function backToMenu() {
   host.frame?.destroy();
   host.frame = null;
   current = null;
+  host.paused = false;
+  padCfg.clear();
+  padAll = undefined;
   setPhase('menu');
 }

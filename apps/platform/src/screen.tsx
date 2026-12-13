@@ -3,7 +3,7 @@ import './screen.css';
 import { render } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import type { NavKey } from '@pocketplay/protocol';
-import { host, nav, startHost } from './screen/host-state';
+import { connected, host, nav, startHost } from './screen/host-state';
 import { useHost } from './screen/hooks';
 import { Lobby } from './screen/Lobby';
 import { Menu } from './screen/Menu';
@@ -23,6 +23,21 @@ function GameLayer() {
   return <div class="game" ref={box} />;
 }
 
+/** Yönetici sistem tuşuna bastı: oyun duraklar, seçim telefonda (Devam / Menüye dön). */
+function PauseOverlay() {
+  const admin = connected().find((p) => p.admin);
+  return (
+    <div class="pause" role="status">
+      <div class="pause-box">
+        <h2>Duraklatıldı</h2>
+        <p>
+          <b>{admin?.name ?? 'Yönetici'}</b> telefonundan devam ettirir ya da menüye döner
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function App() {
   const h = useHost();
   useEffect(() => {
@@ -34,6 +49,7 @@ function App() {
       {h.phase === 'menu' && <Menu />}
       {h.phase === 'test' && <TestView />}
       {h.phase === 'game' && <GameLayer />}
+      {h.phase === 'game' && h.paused && <PauseOverlay />}
       <NetBar />
       <Toast />
     </>

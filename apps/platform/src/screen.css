@@ -637,6 +637,35 @@ ul {
   height: 100%;
   border: 0;
 }
+.pause {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  background: var(--scrim);
+}
+.pause-box {
+  padding: var(--s6) var(--s7);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+.pause-box h2 {
+  margin: 0 0 var(--s3);
+  font-size: var(--fs-3xl);
+  font-weight: var(--w-black);
+}
+.pause-box p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-lg);
+}
+.pause-box b {
+  color: var(--text);
+}
 
 .toast {
   position: fixed;

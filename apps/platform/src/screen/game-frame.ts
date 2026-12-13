@@ -1,9 +1,11 @@
 // Oyun iframe köprüsü: platform ↔ ana ekran oyunu (postMessage).
-import type { BridgeFromScreenGame, BridgeToScreenGame, GamePlayer } from '@pocketplay/protocol';
+import type { BridgeFromScreenGame, BridgeToScreenGame, GamePlayer, PadConfig } from '@pocketplay/protocol';
 
 export interface GameFrameHandlers {
   players(): GamePlayer[];
-  send(to: string, d: unknown): void;
+  /** Oyun bir oyuncunun (ya da '*' herkesin) kumanda görünümünü bildirdi. */
+  setPad(to: string, cfg: PadConfig): void;
+  buzz(to: string, p: number | number[]): void;
   end(results: unknown): void;
 }
 
@@ -14,7 +16,8 @@ export class GameFrame {
     const m = e.data as BridgeFromScreenGame;
     if (!m || typeof m !== 'object') return;
     if (m.pp === 'ready') this.post({ pp: 'init', players: this.h.players() });
-    else if (m.pp === 'send') this.h.send(m.to, m.d);
+    else if (m.pp === 'setpad' && typeof m.to === 'string' && m.cfg && typeof m.cfg === 'object') this.h.setPad(m.to, m.cfg);
+    else if (m.pp === 'buzz' && typeof m.to === 'string') this.h.buzz(m.to, m.p);
     else if (m.pp === 'end') this.h.end(m.results);
   };
 
@@ -31,11 +34,11 @@ export class GameFrame {
   private post(m: BridgeToScreenGame) {
     this.el.contentWindow?.postMessage(m, '*');
   }
-  input(pid: string, d: unknown) {
-    this.post({ pp: 'input', pid, d });
+  pad(pid: string, s: number, n: number[], e: number) {
+    this.post({ pp: 'pad', pid, s, n, e });
   }
-  message(pid: string, d: unknown) {
-    this.post({ pp: 'msg', pid, d });
+  pause(on: boolean) {
+    this.post({ pp: 'pause', on });
   }
   players(list: GamePlayer[]) {
     this.post({ pp: 'players', players: list });

@@ -390,7 +390,8 @@ p {
 .banner .dot {
   background: var(--warn);
 }
-body[data-phase='game'] .banner {
+body[data-phase='game'] .banner,
+body[data-phase='menu'] .banner {
   position: fixed;
   z-index: 5;
   top: max(var(--s2), env(safe-area-inset-top));
@@ -531,76 +532,6 @@ body[data-phase='game'] .banner {
 }
 .chip.off {
   opacity: 0.5;
-}
-
-/* ------------------------------------------------------------ menü */
-
-.menu {
-  gap: var(--s4);
-  padding-bottom: var(--s2);
-}
-.menu.watch {
-  justify-content: center;
-  align-items: center;
-}
-.sel {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s3);
-  text-align: center;
-}
-.sel-title {
-  font-size: var(--fs-2xl);
-  font-weight: var(--w-black);
-  line-height: 1.1;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-.tag {
-  padding: var(--s1) var(--s3);
-  border-radius: var(--r-pill);
-  background: var(--raised);
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  font-weight: var(--w-medium);
-}
-.navpad {
-  display: grid;
-  grid-template-columns: 1fr 1.3fr 1fr;
-  gap: var(--s3);
-  height: clamp(88px, 18dvh, 128px);
-  touch-action: none;
-}
-.navkey {
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-lg);
-  background: var(--raised);
-  color: var(--text);
-  font-size: var(--fs-2xl);
-  transition:
-    transform var(--t-fast) var(--ease),
-    background-color var(--t-fast) var(--ease);
-}
-.navkey:active {
-  transform: scale(0.96);
-  background: color-mix(in srgb, var(--me) 30%, var(--raised));
-}
-.navkey.nav-ok {
-  border: 0;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: var(--fs-xl);
-  font-weight: var(--w-black);
-  letter-spacing: 0.04em;
-}
-.navkey.nav-ok:active {
-  background: var(--accent-hover);
 }
 
 /* ------------------------------------------------------------ oyuncular paneli */
@@ -799,52 +730,6 @@ body[data-phase='game'] .banner {
   }
 }
 
-/* ------------------------------------------------------------ oyun */
-
-.game-frame {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  display: block;
-  background: var(--bg);
-}
-.exit {
-  position: fixed;
-  z-index: 10;
-  top: calc(env(safe-area-inset-top) + var(--s1));
-  right: calc(env(safe-area-inset-right) + var(--s1));
-  min-width: 48px;
-  min-height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-.exit-face {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 32px;
-  height: 32px;
-  border-radius: var(--r-pill);
-  background: var(--scrim);
-  color: var(--text);
-  opacity: 0.7;
-  font-size: var(--fs-sm);
-  font-weight: var(--w-bold);
-}
-.exit.armed .exit-face {
-  height: 40px;
-  padding: 0 var(--s4);
-  background: var(--danger);
-  color: var(--bg);
-  opacity: 1;
-}
-
 /* ------------------------------------------------------------ yatay tutuş */
 
 @media (orientation: landscape) and (max-height: 520px) {
@@ -883,14 +768,6 @@ body[data-phase='game'] .banner {
     align-self: start;
     justify-content: flex-start;
   }
-  .menu:not(.watch) {
-    flex-direction: row;
-    align-items: center;
-  }
-  .menu .navpad {
-    width: 55%;
-    height: clamp(88px, 42dvh, 150px);
-  }
   .test {
     flex-direction: row;
   }
@@ -915,9 +792,343 @@ body[data-phase='game'] .banner {
     animation: none;
     opacity: 0.6;
   }
+  .sys-wrap,
+  .sys-sheet {
+    animation: none;
+  }
 }
 
 /* Test modu: titreşim tanısı */
 .buzz-diag { text-align: left; margin: 0; }
 .buzz-diag.ok { color: var(--ok); }
 .buzz-diag.bad { color: var(--warn); }
+
+/* ------------------------------------------------------------ ortak kumanda (yatay) */
+
+.gp {
+  --dp: min(64dvh, 38vw, 280px); /* D-pad boyu */
+  --pb: clamp(64px, 30dvh, 132px); /* A/B çapı */
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+  touch-action: none;
+}
+.gp-top {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: start;
+  gap: var(--s3);
+  padding: max(var(--s2), env(safe-area-inset-top)) max(var(--s4), env(safe-area-inset-right)) 0
+    max(var(--s4), env(safe-area-inset-left));
+  pointer-events: none; /* şerit boşluğu da dokunma alanı */
+}
+.gp-top button {
+  pointer-events: auto;
+}
+.gp-top .me {
+  min-width: 0;
+  min-height: 48px;
+}
+.gp-top .topbar-right {
+  justify-self: end;
+  min-height: 48px;
+}
+.gp-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  min-width: 0;
+  min-height: 48px;
+}
+.gp-caption {
+  max-width: 34vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--w-medium);
+}
+.sys {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  color: var(--text);
+  font-size: var(--fs-md);
+  transition: transform var(--t-fast) var(--ease);
+}
+.sys:active {
+  transform: scale(0.92);
+  background: color-mix(in srgb, var(--me) 30%, var(--raised));
+}
+.sys:disabled {
+  opacity: 0.3;
+}
+.gp-pad {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.gp-dir,
+.gp-btns {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+}
+.gp-dir {
+  left: 0;
+  display: grid;
+  place-items: center;
+  padding-top: var(--s5);
+}
+.gp-btns {
+  right: 0;
+}
+
+/* D-pad: görünüş artı, dokunma sol yarının tamamı */
+.dpad {
+  position: relative;
+  width: var(--dp);
+  height: var(--dp);
+  pointer-events: none;
+}
+.arm {
+  position: absolute;
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  transition:
+    background-color var(--t-fast) var(--ease),
+    opacity var(--t-fast) var(--ease);
+}
+.arm::after {
+  /* yön oku */
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 0;
+  height: 0;
+  border: calc(var(--dp) * 0.055) solid transparent;
+}
+.arm.up,
+.arm.down {
+  left: 33.5%;
+  width: 33%;
+  height: 36%;
+}
+.arm.left,
+.arm.right {
+  top: 33.5%;
+  height: 33%;
+  width: 36%;
+}
+.arm.up {
+  top: 0;
+  border-radius: var(--r-md) var(--r-md) 0 0;
+  border-bottom: 0;
+}
+.arm.down {
+  bottom: 0;
+  border-radius: 0 0 var(--r-md) var(--r-md);
+  border-top: 0;
+}
+.arm.left {
+  left: 0;
+  border-radius: var(--r-md) 0 0 var(--r-md);
+  border-right: 0;
+}
+.arm.right {
+  right: 0;
+  border-radius: 0 var(--r-md) var(--r-md) 0;
+  border-left: 0;
+}
+.arm.up::after {
+  border-bottom-color: var(--muted);
+  border-top-width: 0;
+}
+.arm.down::after {
+  border-top-color: var(--muted);
+  border-bottom-width: 0;
+}
+.arm.left::after {
+  border-right-color: var(--muted);
+  border-left-width: 0;
+}
+.arm.right::after {
+  border-left-color: var(--muted);
+  border-right-width: 0;
+}
+.hub {
+  position: absolute;
+  inset: 33.5%;
+  background: var(--raised);
+}
+.arm.on {
+  background: var(--me);
+  border-color: var(--me);
+}
+.arm.on::after {
+  filter: brightness(0);
+}
+.arm[data-state='off'],
+.dpad:not(:has(.arm:not([data-state='off']))) .hub {
+  opacity: 0.28;
+}
+.thumb {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22%;
+  height: 22%;
+  margin: -11% 0 0 -11%;
+  border: 3px solid var(--me);
+  border-radius: var(--r-pill);
+  opacity: 0;
+  pointer-events: none;
+}
+.thumb.show {
+  opacity: 0.85;
+}
+
+/* A / B */
+.pbtn {
+  position: absolute;
+  width: var(--pb);
+  height: var(--pb);
+  margin: calc(var(--pb) / -2) 0 0 calc(var(--pb) / -2);
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-pill);
+  font-weight: var(--w-black);
+  pointer-events: none;
+  transition:
+    transform var(--t-fast) var(--ease),
+    background-color var(--t-fast) var(--ease),
+    opacity var(--t-fast) var(--ease);
+}
+.pbtn.a {
+  left: 70%;
+  top: 47%;
+  background: var(--me);
+  color: var(--bg);
+}
+.pbtn.b {
+  left: 34%;
+  top: 71%;
+  background: var(--raised);
+  border: 3px solid var(--me);
+  color: var(--text);
+}
+.pbtn.on {
+  transform: scale(0.92);
+}
+.pbtn.a.on {
+  background: color-mix(in srgb, var(--me) 70%, var(--text));
+}
+.pbtn.b.on {
+  background: color-mix(in srgb, var(--me) 35%, var(--raised));
+}
+.pbtn[data-state='off'] {
+  opacity: 0.25;
+  background: var(--raised);
+  border: 3px solid var(--line-strong);
+  color: var(--muted);
+}
+.pbtn-main {
+  font-size: calc(var(--pb) * 0.38);
+  line-height: 1;
+}
+.pbtn-label {
+  font-size: calc(var(--pb) * 0.18);
+  text-transform: uppercase;
+  text-align: center;
+  line-height: 1.1;
+}
+.pbtn-icon {
+  display: grid;
+  place-items: center;
+  font-size: calc(var(--pb) * 0.42);
+}
+.pbtn-icon .ic {
+  width: 1em;
+  height: 1em;
+}
+.pbtn-letter {
+  position: absolute;
+  right: 16%;
+  bottom: 12%;
+  font-size: calc(var(--pb) * 0.15);
+  opacity: 0.7;
+}
+
+/* Duraklatma (sistem tuşu) */
+.sys-wrap {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--scrim);
+  animation: fade var(--t-med) var(--ease);
+}
+.sys-sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--s4);
+  width: min(420px, calc(100vw - 2 * var(--s4)));
+  padding: var(--s5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  text-align: center;
+}
+.sys-sheet h2 {
+  font-size: var(--fs-xl);
+  font-weight: var(--w-black);
+}
+.sys-actions {
+  display: flex;
+  gap: var(--s3);
+}
+.sys-actions .btn {
+  flex: 1;
+}
+
+/* Dik tutuş */
+.rotate {
+  position: fixed;
+  z-index: 25;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s4);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--fs-lg);
+  font-weight: var(--w-bold);
+}
+.rotate-icon {
+  font-size: 72px;
+  color: var(--me);
+}
+.rotate-icon .ic {
+  width: 1em;
+  height: 1em;
+}

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { connectScreen, type GamePlayer } from '@pocketplay/sdk';
 import { PLAYER_COLORS } from '@pocketplay/protocol';
-import type { ItemKind, PadInput, PadMsg, PadState, RacePhase, ScreenMsg, TrackInfo } from '../protocol';
+import type { ItemKind, PadState, RacePhase, ScreenMsg, TrackInfo } from '../protocol';
 import { Track, type TrackDef } from './track';
 import { forest } from './tracks/forest';
 import { desert } from './tracks/desert';
@@ -19,6 +19,8 @@ import { INTRO_TIME, RaceCamera, type CamMode } from './camera';
 import { Particles } from './fx';
 import { Hud } from './hud';
 import { clamp } from './util';
+import { createPads, KEYBOARD_ID } from './input';
+import { createMenu } from './menu';
 
 const params = new URLSearchParams(location.search);
 const sdk = connectScreen();
@@ -117,7 +119,7 @@ let fillBots = true;
 
 /** Yarışa girecek botlar: oyuncuların kullanmadığı ad ve renklerle. */
 function botList(): GamePlayer[] {
-  const n = sdk.standalone ? clamp(Number(params.get('bots') ?? 3), 0, 7) : fillBots ? Math.max(0, GRID - players.length) : 0;
+  const n = sdk.standalone ? clamp(Number(params.get('bots') ?? 3), 0, GRID - players.length) : fillBots ? Math.max(0, GRID - players.length) : 0;
   const names = new Set(players.map((p) => p.name.toLocaleLowerCase('tr')));
   const colors = new Set(players.map((p) => p.color.toLowerCase()));
   const freeNames = BOT_NAMES.filter((b) => !names.has(b.toLocaleLowerCase('tr')));
@@ -132,12 +134,13 @@ function botList(): GamePlayer[] {
 function send(c: Car | string, m: ScreenMsg) {
   const id = typeof c === 'string' ? c : c.id;
   if (typeof c !== 'string' && c.bot) return;
-  sdk.send(id, m);
+  pads.event(id, m);
 }
 
 // ------------------------------------------------------------------ akış
 function goSelect() {
   phase = 'select';
+  menu.reset();
   loadTrack(sel);
   clearCars();
   hud.hideResults();
@@ -157,6 +160,7 @@ function refreshSelect() {
     players,
     sdk.standalone,
     sdk.standalone ? null : { on: fillBots, n: botList().length },
+    menu.row,
   );
 }
 
@@ -310,20 +314,11 @@ function onRocketHit(t: Car, r: { owner: Car; pos: THREE.Vector3 }) {
 }
 
 // ------------------------------------------------------------------ simülasyon adımı
-const keys = new Set<string>();
-
 function step(dt: number) {
   if (phase === 'select' || phase === 'done') return;
   const track = cur.track;
   const now = performance.now();
-  if (sdk.standalone) {
-    const k = carById('k1');
-    if (k && !k.bot) {
-      k.inS = (keys.has('ArrowRight') ? 1 : 0) - (keys.has('ArrowLeft') ? 1 : 0);
-      k.inB = keys.has('ArrowDown');
-      k.inAt = now;
-    }
-  }
+  pads.apply(cars, now);
   if (phase === 'intro') {
     phaseT -= dt;
     if (phaseT <= 0) {
@@ -473,7 +468,7 @@ function syncOne(id: string, force = false) {
   if (!force && last && last.json === json && now - last.at < 450) return;
   if (last && last.json === json && now - last.at < 100) return;
   lastSent.set(id, { json, at: now });
-  sdk.send(id, { st } satisfies ScreenMsg);
+  pads.show(id, st);
 }
 
 function syncAll(force = false) {
@@ -499,47 +494,37 @@ sdk.onPlayers((list) => {
   refreshSelect();
   syncAll(true);
 });
-sdk.onInput((pid, d: PadInput) => {
-  const c = carById(pid);
-  if (!c || !d || typeof d !== 'object') return;
-  c.inS = d.s === 1 ? 1 : d.s === -1 ? -1 : 0;
-  c.inB = !!d.b;
-  c.inAt = performance.now();
-});
-sdk.onMessage((pid, d: PadMsg) => {
-  if (!d || typeof d !== 'object') return;
-  const admin = pid === adminId();
-  if ('use' in d) useItem(carById(pid));
-  else if ('nav' in d && admin && phase === 'select') {
-    sel = (sel + (d.nav > 0 ? 1 : -1) + DEFS.length) % DEFS.length;
+// Ortak kumanda: pad → araç/eşya/menü (input.ts), oyun menüsü (menu.ts).
+const menu = createMenu({
+  phase: () => phase,
+  hasBots: !sdk.standalone,
+  track(dir) {
+    sel = (sel + dir + DEFS.length) % DEFS.length;
     loadTrack(sel);
     refreshSelect();
     syncAll(true);
-  } else if ('bots' in d && admin && phase === 'select') {
-    fillBots = !!d.bots;
+  },
+  toggleBots() {
+    fillBots = !fillBots;
     refreshSelect();
     syncAll(true);
-  } else if ('go' in d && admin && phase === 'select') startRace();
-  else if ('again' in d && admin && phase === 'results') goSelect();
-  else if ('quit' in d && admin && phase === 'results') finishGame();
+  },
+  start: () => startRace(),
+  again: () => goSelect(),
+  redraw: () => refreshSelect(),
+});
+const pads = createPads(sdk, {
+  car: carById,
+  phase: () => phase,
+  isAdmin: (pid) => pid === adminId() || (sdk.standalone && pid === KEYBOARD_ID),
+  useItem,
+  menu,
+  pause: (on) => (paused = on),
 });
 
-// Doğrudan açıldığında: klavye + botlar (geliştirme/deneme).
+// Doğrudan açıldığında: klavye (pad olarak, input.ts) + botlar (geliştirme/deneme).
 if (sdk.standalone) {
-  addEventListener('keydown', (e) => {
-    keys.add(e.code);
-    if (e.code === 'Space') useItem(carById('k1'));
-    if (phase === 'select') {
-      if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
-        sel = (sel + 1) % DEFS.length;
-        loadTrack(sel);
-        refreshSelect();
-      }
-      if (e.code === 'Enter') startRace();
-    } else if (phase === 'results' && e.code === 'Enter') goSelect();
-  });
-  addEventListener('keyup', (e) => keys.delete(e.code));
-  players = params.get('humans') === '0' ? [] : [{ id: 'k1', name: 'Sen', color: '#ff5a36', admin: true }];
+  players = params.get('humans') === '0' ? [] : [{ id: KEYBOARD_ID, name: 'Sen', color: '#ff5a36', admin: true }];
   queueMicrotask(() => {
     goSelect();
     if (params.has('auto')) startRace();
@@ -638,11 +623,17 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 
-// Test kancası (yalnız doğrudan açılışta): mantığı çizimsiz hızlıca ilerletmek için.
-if (sdk.standalone) {
+// Test kancası (uçtan uca testler; platformda iframe'den de okunur): mantığı çizimsiz
+// hızlıca ilerletmek ve girdiyi doğrulamak için.
+{
   (window as unknown as { __racer: unknown }).__racer = {
     get phase() { return phase; },
+    get paused() { return paused; },
     set paused(v: boolean) { paused = v; },
+    get sel() { return sel; },
+    get fillBots() { return fillBots; },
+    get menuRow() { return menu.row; },
+    syncAll,
     get cars() { return cars; },
     get track() { return cur.track; },
     get raceTime() { return raceTime; },

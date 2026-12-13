@@ -66,7 +66,19 @@ export class Hud {
   }
 
   // ---------------------------------------------------- seçim
-  showSelect(tracks: { info: TrackInfo; path: string }[], sel: number, adminName: string, players: { name: string; color: string }[], standalone: boolean, bots: { on: boolean; n: number } | null = null) {
+  /**
+   * Pist seçimi (oyun menüsü). Yönetici ortak kumandayla gezer: ↑↓ satır, ←→ değer, A seç.
+   * focus: odaktaki satır ('track' | 'bots' | 'start'); bots null ise bot satırı yok.
+   */
+  showSelect(
+    tracks: { info: TrackInfo; path: string }[],
+    sel: number,
+    adminName: string,
+    players: { name: string; color: string }[],
+    standalone: boolean,
+    bots: { on: boolean; n: number } | null = null,
+    focus = 'track',
+  ) {
     this.selectEl.classList.remove('hidden');
     const cards = tracks
       .map(
@@ -76,12 +88,16 @@ export class Hud {
           <h2>${esc(t.info.title)}</h2><p>${esc(t.info.sub)}</p></div>`,
       )
       .join('');
+    const pl = players.map((p) => `<div class="p"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</div>`).join('');
+    const botText = bots ? (bots.on ? (bots.n ? `8'e tamamla · +${bots.n} bot` : 'Botlara yer yok') : 'Kapalı') : '';
+    const opts =
+      (bots
+        ? `<div class="opt${focus === 'bots' ? ' focus' : ''}${bots.on ? '' : ' off'}"><span class="k">Botlar</span><span class="v">${botText}</span></div>`
+        : '') + `<div class="go${focus === 'start' ? ' focus' : ''}">BAŞLA</div>`;
     const hint = standalone
-      ? '<b>◀ ▶</b> pist seç · <b>Enter</b> başlat'
-      : `<b>${esc(adminName)}</b> kumandadan pisti seçip yarışı başlatır`;
-    let pl = players.map((p) => `<div class="p"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</div>`).join('');
-    if (bots) pl += `<div class="p bots${bots.on && bots.n ? '' : ' off'}">${bots.on ? (bots.n ? `+ ${bots.n} bot` : 'Botlara yer yok') : 'Botlar kapalı'}</div>`;
-    this.selectEl.innerHTML = `<h1>Roket <span>Ralli</span></h1><div class="cards">${cards}</div><div class="players">${pl}</div><div class="hint">${hint}</div>`;
+      ? '<b>Oklar</b> gez · <b>Enter</b> seç'
+      : `<b>${esc(adminName)}</b> kumandayla seçer · yön ve A`;
+    this.selectEl.innerHTML = `<h1>Roket <span>Ralli</span></h1><div class="cards${focus === 'track' ? ' focus' : ''}">${cards}</div><div class="opts">${opts}</div><div class="players">${pl}</div><div class="hint">${hint}</div>`;
   }
   hideSelect() {
     this.selectEl.classList.add('hidden');
@@ -245,7 +261,7 @@ export class Hud {
       .join('');
     const foot = standalone
       ? `<b>Enter</b> tekrar · ${Math.ceil(left)} sn`
-      : `<b>${esc(adminName)}</b> tekrar başlatabilir · menüye dönüş ${Math.ceil(left)} sn`;
+      : `<b>${esc(adminName)}</b> A ile tekrar yarışır · menüye dönüş ${Math.ceil(left)} sn`;
     this.resultsEl.innerHTML = `<div class="box panel"><h2>Sonuçlar</h2>${list}<div class="foot">${foot}</div></div>`;
   }
   hideResults() {

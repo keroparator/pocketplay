@@ -1,5 +1,6 @@
-// Roket Ralli — ana ekran (screen) ile telefon kumandası (controller) arasındaki sözleşme.
-// İki taraf da yalnız bu tipleri kullanır. Değişiklik iki tarafı birlikte etkiler.
+// Roket Ralli — oyuncu başına kumanda görünümünün kaynağı. Telefondaki kumandayı platform
+// çizer (ortak kumanda); ekran bu durumdan pad ayarını (açık tuşlar, A/B ikonu) ve titreşimi
+// üretir (screen/input.ts). Girdi: ←→ direksiyon, ↓ ve B fren, A eşya; menüde yön + A.
 
 /** Eşya kutusundan çıkabilecekler. */
 export type ItemKind = 'rocket' | 'shield' | 'turbo';
@@ -13,34 +14,9 @@ export interface TrackInfo {
 
 export type RacePhase = 'select' | 'countdown' | 'race' | 'results';
 
-// ------------------------------------------------------------ kumanda → ekran
+// ------------------------------------------------------------ oyuncu durumu
 
-/** Hızlı girdi (sdk.input, kaybolabilir; değişince ve 200 ms'de bir yeniden gönderilir). */
-export interface PadInput {
-  /** Direksiyon: -1 sol, 0 düz, 1 sağ. */
-  s: -1 | 0 | 1;
-  /** Fren / geri. */
-  b: boolean;
-}
-
-/** Güvenilir mesajlar (sdk.send). */
-export type PadMsg =
-  /** Elindeki eşyayı kullan. */
-  | { use: 1 }
-  /** Pist seçimi (yalnız yönetici, select fazında): önceki/sonraki. */
-  | { nav: -1 | 1 }
-  /** Seçili pistle yarışı başlat (yalnız yönetici, select fazında). */
-  | { go: 1 }
-  /** Boş yerleri botlarla doldur (8 araca tamamla) aç/kapat (yalnız yönetici, select fazında). */
-  | { bots: boolean }
-  /** Sonuç ekranında: tekrar yarış (yönetici). */
-  | { again: 1 }
-  /** Sonuç ekranında: menüye dön (yönetici). */
-  | { quit: 1 };
-
-// ------------------------------------------------------------ ekran → kumanda
-
-/** Kumandanın göstereceği durum. Değişince ve en az 2 Hz gönderilir. */
+/** Bir oyuncunun kumandaya yansıyan durumu (screen/input.ts pad ayarına çevirir). */
 export interface PadState {
   phase: RacePhase;
   admin: boolean;
@@ -69,7 +45,7 @@ export interface PadState {
   respawn?: boolean;
 }
 
-/** Ekran → kumanda mesajı. `st` durum, diğerleri tek seferlik olaylar (titreşim/efekt). */
+/** Oyuncuya özel tek seferlik olaylar (telefonda titreşime dönüşür); `st` kullanılmıyor. */
 export interface ScreenMsg {
   st?: PadState;
   /** Roket isabet etti. */

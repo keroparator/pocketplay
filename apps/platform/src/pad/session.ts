@@ -84,7 +84,14 @@ export const onBuzz = (f: (r: BuzzResult) => void) => {
 };
 export const getLastBuzz = () => lastBuzz;
 
+/** Titreşim ayarı. Bütün titreşimler buzz()'dan geçer; kapalıyken yutulur (ayarlar menüsü bağlar). */
+let vibration = true;
+export function setVibration(on: boolean) {
+  vibration = on;
+}
+
 export function buzz(p: number | number[] = MIN_PULSE_MS): boolean {
+  if (!vibration) return false;
   const pattern = typeof p === 'number' ? Math.max(p, MIN_PULSE_MS) : p;
   let ok = false;
   try {
@@ -166,17 +173,11 @@ let checkSeq = 0;
 let prevPhase: Phase | null = null;
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 let noticeId = 0;
-let gameSink: ((d: unknown) => void) | null = null;
 
 const poke = watchVersion(() => snap.room?.phase !== 'game');
 
 export function send(m: CtrlMsg, fast = false) {
   net?.send(m, fast);
-}
-
-/** Oyun iframe'i host'tan gelen oyun mesajlarını alır. */
-export function setGameSink(f: ((d: unknown) => void) | null) {
-  gameSink = f;
 }
 
 function showNotice(text: string) {
@@ -228,7 +229,6 @@ function startNet(name: string) {
       if (gen !== netGen) return;
       if (m.t === 'state') onRoomState(m);
       else if (m.t === 'notice') showNotice(m.text);
-      else if (m.t === 'g') gameSink?.(m.d);
       else if (m.t === 'rtt') set({ rtt: { ms: m.ms, link: m.link } });
       else if (m.t === 'buzz') buzz(m.p);
     },

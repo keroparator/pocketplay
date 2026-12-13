@@ -1,8 +1,8 @@
-// Odadaki ortak parçalar: üst şerit, şerit uyarısı, bildirim, lobi, menü, oyuncular paneli.
+// Odadaki ortak parçalar: üst şerit, şerit uyarısı, bildirim, lobi, oyuncular paneli.
 import { useEffect, useState } from 'preact/hooks';
-import type { LinkKind, NavKey, PlayerInfo } from '@pocketplay/protocol';
+import type { LinkKind, PlayerInfo } from '@pocketplay/protocol';
 import { buzz, send, type RoomState, type Snap } from './session';
-import { IconCheck, IconClose, IconCrown, IconLeft, IconRight, IconUsers } from './icons';
+import { IconCheck, IconClose, IconCrown, IconUsers } from './icons';
 
 export const linkText = (k: LinkKind) => (k === 'p2p' ? 'P2P' : k === 'relay' ? 'Aktarım' : 'Bağlanıyor');
 
@@ -104,59 +104,6 @@ export function Lobby({ room, me }: { room: RoomState; me: PlayerInfo }) {
           ))}
         </ul>
       )}
-    </main>
-  );
-}
-
-// ------------------------------------------------------------------ menü
-
-const NAV: { k: NavKey; cls: string; label: string }[] = [
-  { k: 'left', cls: 'nav-side', label: 'Önceki' },
-  { k: 'ok', cls: 'nav-ok', label: 'Seç' },
-  { k: 'right', cls: 'nav-side', label: 'Sonraki' },
-];
-
-export function Menu({ room, me }: { room: RoomState; me: PlayerInfo }) {
-  const sel = room.menu?.games[room.menu.selected];
-  const tag = sel ? (sel.kind === 'tool' ? 'Araç' : !sel.available ? 'Yakında' : '') : '';
-  if (!me.admin) {
-    const admin = room.players.find((p) => p.admin);
-    return (
-      <main class="stage menu watch">
-        <p class="hint">
-          <b>{admin?.name ?? 'Yönetici'}</b> oyun seçiyor, ekrana bak
-        </p>
-        {sel && <div class="sel-title">{sel.title}</div>}
-      </main>
-    );
-  }
-  return (
-    <main class="stage menu">
-      <div class="sel">
-        <p class="hint">Oyunu sen seçiyorsun</p>
-        <div class="sel-title">{sel?.title ?? ''}</div>
-        {tag && <span class="tag">{tag}</span>}
-      </div>
-      <div class="navpad">
-        {NAV.map((b) => (
-          <button
-            key={b.k}
-            type="button"
-            class={`navkey ${b.cls}`}
-            aria-label={b.label}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              buzz(12);
-              send({ t: 'nav', k: b.k });
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') send({ t: 'nav', k: b.k });
-            }}
-          >
-            {b.k === 'left' ? <IconLeft /> : b.k === 'right' ? <IconRight /> : 'SEÇ'}
-          </button>
-        ))}
-      </div>
     </main>
   );
 }

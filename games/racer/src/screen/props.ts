@@ -1,4 +1,4 @@
-// Düşük poli süs nesneleri (ağaç, kaya, kaktüs...) ve örnekli (instanced) yerleştirme.
+// Düşük poli süs nesneleri (ağaç, kaya, çalı...) ve örnekli (instanced) yerleştirme.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Track } from './track';
@@ -69,31 +69,6 @@ export function roundTreeGeo(): THREE.BufferGeometry {
 
 export function bushGeo(): THREE.BufferGeometry {
   return merge([tint(rockGeo(3).scale(1.3, 1.4, 1.3).translate(0, 0.6, 0), '#4e8a34')]);
-}
-
-export function cactusGeo(): THREE.BufferGeometry {
-  const col = '#4f8a3c';
-  const body = new THREE.CylinderGeometry(0.42, 0.48, 5, 7).translate(0, 2.5, 0);
-  const top = new THREE.SphereGeometry(0.42, 7, 3, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 5, 0);
-  const a1 = new THREE.CylinderGeometry(0.28, 0.28, 1.2, 6).rotateZ(Math.PI / 2).translate(0.85, 2.2, 0);
-  const a1u = new THREE.CylinderGeometry(0.28, 0.28, 1.8, 6).translate(1.35, 3, 0);
-  const a2 = new THREE.CylinderGeometry(0.26, 0.26, 1, 6).rotateZ(Math.PI / 2).translate(-0.75, 2.9, 0);
-  const a2u = new THREE.CylinderGeometry(0.26, 0.26, 1.4, 6).translate(-1.15, 3.5, 0);
-  return merge([body, top, a1, a1u, a2, a2u].map((g) => tint(g, col)));
-}
-
-/** Katmanlı kızıl kaya sütunu (mesa). */
-export function mesaGeo(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const cols = ['#b5532e', '#c8693a', '#a14628', '#d07a45'];
-  let y = 0;
-  for (let i = 0; i < 4; i++) {
-    const h = 0.25 + (i % 2) * 0.1;
-    const r0 = 1 - i * 0.06, r1 = 0.96 - i * 0.06;
-    parts.push(tint(new THREE.CylinderGeometry(r1, r0, h, 7).translate(0, y + h / 2, 0), cols[i]));
-    y += h;
-  }
-  return merge(parts);
 }
 
 export interface Placement {

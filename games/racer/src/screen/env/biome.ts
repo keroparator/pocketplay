@@ -45,8 +45,8 @@ export interface Biome {
   clouds: { count: number; color: number; shade: number } | null;
   /** Uzak dağ halkaları: içten dışa; renkler sise doğru açılır (atmosferik perspektif). */
   mountains: {
-    /** Zirve, kaya sütunu ya da uzak şehir silueti (kule kümeleri). */
-    kind: 'peak' | 'mesa' | 'city';
+    /** Zirve ya da uzak şehir silueti (kule kümeleri). */
+    kind: 'peak' | 'city';
     layers: { color: number; count: number; height: number; dist: number }[];
     /** Zirve karı (peak). */
     snow?: number;

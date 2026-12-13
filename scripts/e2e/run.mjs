@@ -1,7 +1,7 @@
 // Uçtan uca testler (headless). Kullanım:
 //   npm run e2e                          derle + hepsi (kumanda, platform, renk, ayarlar, 4 ve 8 araçlık yarış ve kupa)
 //   npm run e2e -- --only platform       yalnız seçilenler: pad, platform, color, settings, race (klavye + yarış), cup (virgülle)
-//   npm run e2e -- --cars 4,8 --tracks city,forest,desert   yarış testinin araç sayıları ve pistleri (zemin testi ilk pistte)
+//   npm run e2e -- --cars 4,8 --tracks city,forest,snow     yarış testinin araç sayıları ve pistleri (zemin testi ilk pistte)
 //   npm run e2e -- --no-build            derlemeden (dist hazırsa)
 // Ekran görüntüleri: /tmp/claude-1000/pp-e2e (PP_E2E_SHOTS ile değişir). Port: 8790 (PP_E2E_PORT).
 import { build, failed, launch, log, SHOTS, startServer } from './lib.mjs';

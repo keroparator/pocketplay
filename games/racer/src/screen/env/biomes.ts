@@ -1,5 +1,4 @@
-// Hazır biyomlar. Paket 9'daki orman haritası FOREST'ı, diğerleri kendi biyomunu kullanır
-// (şehir/karlı için yeni nesne: aynı alanlar, kendi renkleri).
+// Hazır biyomlar: orman FOREST, şehir CITY, karlı SNOW (aynı alanlar, kendi renkleri).
 import type { Biome } from './biome';
 
 export const FOREST: Biome = {
@@ -41,46 +40,6 @@ export const FOREST: Biome = {
   foliage: { h: 0.29, s: 0.42, l: 0.44 },
   wind: 1,
   decor: { signs: true, tires: true, flags: [0xff5a36, 0xffc933, 0x3fa9ff], bales: true },
-};
-
-export const DESERT: Biome = {
-  skyTop: 0x2a78d4,
-  skyMid: 0x80b6e6,
-  skyHorizon: 0xfadcb0,
-  sunGlow: 0xfff0d4,
-  fog: 0xf4d6a8,
-  fogNear: 160,
-  fogFar: 700,
-  sun: 0xffe4b8,
-  sunIntensity: 2.4,
-  sunDir: [-0.5, 0.9, 0.35],
-  hemiSky: 0xffeacc,
-  hemiGround: 0xa86a42,
-  hemiIntensity: 1.0,
-  road: 0xb87c50,
-  roadDark: 0x844f2e,
-  shoulder: 0xe2ae74,
-  wall: 0xc7834f,
-  wallPost: 0x9a5030,
-  barrier: 'wall',
-  dust: 0xf0c48c,
-  skid: 0x5a3018,
-  ground: { a: 0xeab070, b: 0xf6ca8c, dark: 0xd49456, edge: 0xdaa268, rock: 0xc25f34, low: 0x6e3420 },
-  clouds: { count: 7, color: 0xffffff, shade: 0xe6d4c4 },
-  mountains: {
-    kind: 'mesa',
-    layers: [
-      { color: 0xc06a42, count: 30, height: 70, dist: 0 },
-      { color: 0xd6946c, count: 26, height: 110, dist: 180 },
-      { color: 0xeab994, count: 22, height: 150, dist: 360 },
-    ],
-  },
-  water: null,
-  grass: { colors: [0xcdb66a, 0xa99a50], count: 900 },
-  flowers: { colors: [0xff6f4f, 0xffd34d], count: 140 },
-  foliage: { h: 0.27, s: 0.4, l: 0.4 },
-  wind: 0.7,
-  decor: { signs: true, tires: true, flags: [0xff5a36, 0xffc933, 0xffffff], bales: false },
 };
 
 /** Şehir: açık, hafif puslu gök; koyu asfalt, beton bariyer, kırmızı dikmeler; uzakta kule silueti. */

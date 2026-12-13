@@ -3,7 +3,7 @@
 // 1 (gök) + 1 (bulut) + katman sayısı kadar çizim; düşük kalitede de açık (ucuz).
 import * as THREE from 'three';
 import type { Biome } from './biome';
-import { instanced, merge, mesaGeo, tint, type Placement } from '../props';
+import { instanced, merge, tint, type Placement } from '../props';
 import { toon } from './toon';
 import { rng } from '../util';
 
@@ -129,12 +129,12 @@ export function mountains(b: Biome, bounds: Bounds, margin: number) {
     for (let i = 0; i < L.count; i++) {
       const a = (i / L.count) * Math.PI * 2 + r() * 0.15 + li * 0.37;
       const rr = R0 + L.dist + r() * 110;
-      const s = cfg.kind === 'peak' ? L.height * (0.55 + r() * 0.6) : cfg.kind === 'mesa' ? L.height * (0.7 + r() * 0.6) : L.height * (0.25 + r() * 0.2);
-      const sy = cfg.kind === 'peak' ? 0.55 + r() * 0.55 : cfg.kind === 'mesa' ? 0.35 + r() * 0.3 : 1.6 + r() * 2.2;
+      const s = cfg.kind === 'peak' ? L.height * (0.55 + r() * 0.6) : L.height * (0.25 + r() * 0.2);
+      const sy = cfg.kind === 'peak' ? 0.55 + r() * 0.55 : 1.6 + r() * 2.2;
       items.push({ x: cx + Math.cos(a) * rr, z: cz + Math.sin(a) * rr, y: bounds.minY - 12, s, sy, ry: r() * 6 });
     }
     const col = new THREE.Color(L.color);
-    const geo = cfg.kind === 'mesa' ? mesaBands(col) : cfg.kind === 'city' ? towersGeo(li * 7, col) : peakGeo(li * 11, col, cfg.snow, cfg.snowLine);
+    const geo = cfg.kind === 'city' ? towersGeo(li * 7, col) : peakGeo(li * 11, col, cfg.snow, cfg.snowLine);
     // Uzak katman ışıktan daha az etkilenir (gölge yüzü sise gömülmüş gibi açık kalır).
     const lift = 0.18 + li * 0.2;
     const m = toon({ vertexColors: true, flat: true, emissive: col.clone().multiplyScalar(lift), color: new THREE.Color(1, 1, 1).multiplyScalar(1 - lift * 0.6) });
@@ -157,15 +157,4 @@ function towersGeo(seed: number, c: THREE.Color) {
     parts.push(tint(g, i === 1 ? c : dark));
   }
   return merge(parts);
-}
-
-function mesaBands(c: THREE.Color) {
-  const g = mesaGeo();
-  // mesaGeo kendi kızıl tonlarını taşır; katman rengine kaydır (ton farkı korunur).
-  const a = g.attributes.color as THREE.BufferAttribute;
-  const ref = new THREE.Color('#c0663a');
-  for (let i = 0; i < a.count; i++) {
-    a.setXYZ(i, (a.getX(i) / ref.r) * c.r, (a.getY(i) / ref.g) * c.g, (a.getZ(i) / ref.b) * c.b);
-  }
-  return g;
 }

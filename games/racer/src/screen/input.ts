@@ -1,7 +1,7 @@
 // Roket Ralli — ortak kumanda adaptörü (ince katman, fizik/eşya mantığı yok).
 // Girdi: ←→ direksiyon (steer -1/0/1), ↓ ve B fren (drift = fren + yön, fizik tarafında),
-// ↑ boş, A eşya. Menü fazlarında yöneticinin basışları oyun menüsüne gider; açılış turunda
-// yöneticinin A'sı (klavyede B de) turu atlar.
+// ↑ boş, A eşya. Menü fazlarında (seçim, kupa ara tablosu, sonuç) yöneticinin basışları oyun
+// menüsüne gider; açılış turunda yöneticinin A'sı (klavyede B de) turu atlar.
 // Çıkış: oyuncu durumundan kumanda görünümü (açık tuşlar, A'da eşya ikonu, B'de fren) ve
 // oyuncu olaylarından titreşim.
 import type { PadConfig, ScreenGame } from '@pocketplay/sdk';
@@ -14,7 +14,7 @@ export const KEYBOARD_ID = 'k1';
 
 export interface PadsCtx {
   car(id: string): Car | undefined;
-  /** Oyunun iç fazı (select, intro, countdown, race, results, done). */
+  /** Oyunun iç fazı (select, intro, countdown, race, standings, results, done). */
   phase(): string;
   isAdmin(pid: string): boolean;
   useItem(c: Car | undefined): void;
@@ -53,7 +53,7 @@ export function createPads(sdk: ScreenGame, ctx: PadsCtx) {
   sdk.onPad((pid, _state, pressed) => {
     if (!pressed.length) return;
     const phase = ctx.phase();
-    if (phase === 'select' || phase === 'results') {
+    if (phase === 'select' || phase === 'results' || phase === 'standings') {
       if (ctx.isAdmin(pid)) ctx.menu.press(pressed);
     } else if (phase === 'intro') {
       if (ctx.isAdmin(pid) && (pressed.includes('a') || pressed.includes('b'))) ctx.skipIntro();

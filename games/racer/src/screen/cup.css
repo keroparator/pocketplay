@@ -1,0 +1,38 @@
+/* Kupa ara tablosu (standings.ts) ve menüdeki mod satırı. 3–4 m'den okunur: satır ~2rem yazı. */
+.cuptable { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; background: rgb(18 18 20 / 0.55); }
+#hud .cbox { background: rgb(28 28 32 / 0.95); }
+.cbox { width: min(56rem, 92vw); box-sizing: border-box; padding: 1.4rem 2rem 1.2rem; }
+.chead { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 0.8rem; }
+.chead .kick { color: var(--accent); font-size: 1.3rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; }
+.chead h2 { margin: 0.1rem 0 0; font-size: 2.6rem; font-weight: 800; line-height: 1.1; }
+.ccol { color: var(--muted); font-size: 1.1rem; font-weight: 600; padding-right: 0.3rem; }
+.clist { --h: 3.3rem; position: relative; height: calc(var(--n) * var(--h)); }
+.cn, .cr { position: absolute; top: calc(var(--i) * var(--h)); height: var(--h); box-sizing: border-box; }
+.cn { left: 0; width: 2.6rem; display: grid; place-items: center end; font-size: 1.9rem; font-weight: 800; color: var(--muted); }
+.cn:first-child { color: var(--accent); }
+.cr { left: 3.4rem; right: 0; display: grid; grid-template-columns: 1.3rem 1fr 3.4rem 4.2rem 4.2rem; align-items: center; gap: 1rem; padding: 0 0.3rem; font-size: 2rem; font-weight: 700; background: rgb(28 28 32); box-shadow: inset 0 -1px rgb(255 255 255 / 0.07); transition: top 0.7s cubic-bezier(0.3, 0.9, 0.3, 1); }
+/* Kayarken yükselen satır üstte geçer (yazılar üst üste binmesin). */
+.cr.rise { z-index: 2; }
+.cr .dot { width: 1.3rem; height: 1.3rem; border-radius: 50%; }
+.cr .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cr .chg { font-size: 1.2rem; font-weight: 800; text-align: right; opacity: 0; transition: opacity 0.3s 0.6s; }
+.cr .chg.up { color: var(--ok); }
+.cr .chg.down { color: var(--muted); }
+.clist.moved .chg { opacity: 1; }
+.cr .gain { color: var(--accent); text-align: right; font-weight: 800; }
+.cr .gain.none { color: var(--muted); font-weight: 500; }
+.cr .tot { text-align: right; font-size: 2.3rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cr.lead .tot { color: var(--admin); }
+.cfoot { font-size: 1.3rem; color: var(--text); background: rgb(28 28 32 / 0.85); padding: 0.6rem 1.4rem; border-radius: 999px; }
+.cfoot b { color: var(--admin); }
+
+/* Menü: mod satırı kartların üstünde; kupada kartlar sönük (pistler rastgele). */
+.select .opt.mode .v { min-width: 9rem; }
+.select .opt.mode .v::before { content: '‹ '; color: var(--muted); }
+.select .opt.mode .v::after { content: ' ›'; color: var(--muted); }
+.cards.off { opacity: 0.32; filter: grayscale(0.6); }
+.cards.off .card.on { border-color: transparent; box-shadow: none; transform: none; }
+.cards.off .card.on path:last-child { stroke: #a1a1aa; }
+
+/* Açılış turunda kupa ilerlemesi ("Kupa · Yarış 2/3"). */
+.intro .cupn { color: var(--accent); }

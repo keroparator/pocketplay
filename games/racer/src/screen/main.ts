@@ -1,5 +1,7 @@
 // Roket Ralli — ana ekran (3B). Oyunun tüm durumu burada hesaplanır (otoriter host).
 // Akış: select → intro (açılış turu, yönetici atlayabilir) → countdown → race → results (kürsü).
+// Kupa: her yarıştan sonra standings (ara tablo) → sıradaki pistin intro'su …; son yarıştan sonra
+// ara tablo → results (kupa kürsüsü). Kurallar cup.ts'te.
 // Sunum anları (sayım, BAŞLA, SON TUR, bitiş, kürsü) events.ts yayıncısından da duyurulur (ses kancası).
 import * as THREE from 'three';
 import { connectScreen, type GamePlayer } from '@pocketplay/sdk';
@@ -19,6 +21,8 @@ import { CarView } from './car';
 import { INTRO_TIME, introShotAt, RaceCamera, type CamMode } from './camera';
 import { events, type RaceEventName } from './events';
 import { Podium } from './podium';
+import { applyRace, cupOrder, cupPoints, cupRaceCount, rankCup, type CupRow } from './cup';
+import { CupTable } from './standings';
 import { MechFx, Particles } from './fx';
 import { esc, Hud } from './hud';
 import { clamp } from './util';
@@ -35,6 +39,8 @@ const FINISH_GRACE = 20;
 /** Yarış bitince kürsüye geçmeden önce kısa bekleme (son bitiren kendi bitişini görsün). */
 const END_HOLD = 1.5;
 const RESULTS_TIME = 25;
+/** Kupa ara tablosu bu kadar açık kalır (yönetici A ile geçer). */
+const STANDINGS_TIME = 9;
 /** Açılış turu başında yanlışlıkla atlamayı önleyen kısa süre (gerçek zaman, sn). */
 const INTRO_SKIP_GUARD = 0.4;
 /** Lider bu kadar öndeyse ve araç kadraj dışındaysa gruba geri getirilir. */
@@ -58,6 +64,7 @@ const mechFx = new MechFx(particles);
 scene.add(mechFx.wind);
 const hud = new Hud(document.getElementById('hud')!);
 const podium = new Podium(document.getElementById('hud')!);
+const cupTable = new CupTable(document.getElementById('hud')!);
 
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
@@ -103,10 +110,17 @@ function loadTrack(i: number) {
 }
 
 // ------------------------------------------------------------------ durum
-type Phase = 'select' | 'intro' | 'countdown' | 'race' | 'results' | 'done';
+type Phase = 'select' | 'intro' | 'countdown' | 'race' | 'standings' | 'results' | 'done';
 let phase: Phase = 'select';
 let phaseT = 0;
 let sel = params.get('track') === 'desert' ? 1 : 0;
+/** Oyun modu (menüde seçilir; doğrudan açılışta ?mode=cup). */
+let mode: 'single' | 'cup' = params.get('mode') === 'cup' ? 'cup' : 'single';
+/**
+ * Süren kupa: pist sırası, kaçıncı yarış (0'dan), puan tablosu. Ayrılan oyuncunun satırı ve puanı
+ * kalır (sonraki yarışlarda puan almaz); kupa sırasında katılan sonraki yarışa 0 puanla girer.
+ */
+let cup: { order: number[]; race: number; rows: CupRow[] } | null = null;
 let players: GamePlayer[] = [];
 let cars: Car[] = [];
 const views = new Map<string, CarView>();
@@ -162,6 +176,8 @@ function goSelect() {
   loadTrack(sel);
   clearCars();
   podium.hide();
+  cupTable.hide();
+  cup = null;
   hud.setRaceVisible(false);
   hud.clearEvents();
   refreshSelect();
@@ -179,6 +195,7 @@ function refreshSelect() {
     sdk.standalone,
     sdk.standalone ? null : { on: fillBots, n: botList().length },
     menu.row,
+    { on: mode === 'cup', races: cupRaceCount(DEFS.length) },
   );
 }
 
@@ -198,6 +215,12 @@ function clearCars() {
 }
 
 function startRace() {
+  if (mode === 'cup' && !cup) {
+    // Yeni kupa: her pist bir kez, rastgele sıra; yarış sayısı pist listesine bağlı (min(3, pist)).
+    cup = { order: cupOrder(DEFS.length), race: 0, rows: [] };
+    events.emit('cupStart', { races: cup.order.length, order: cup.order.map((i) => DEFS[i].info.id) });
+  }
+  if (cup) sel = cup.order[cup.race];
   loadTrack(sel);
   clearCars();
   const track = cur.track;
@@ -231,10 +254,16 @@ function startRace() {
   phaseT = INTRO_TIME;
   hud.hideSelect();
   podium.hide();
+  cupTable.hide();
   hud.clearEvents();
   hud.setRaceVisible(true);
   hud.setPanelsVisible(false);
-  hud.intro({ title: cur.track.def.info.title, laps: LAPS, skipKey: sdk.standalone ? 'Enter' : 'A' });
+  hud.intro({
+    title: cur.track.def.info.title,
+    laps: LAPS,
+    skipKey: sdk.standalone ? 'Enter' : 'A',
+    cup: cup ? `Kupa · Yarış ${cup.race + 1}/${cup.order.length}` : undefined,
+  });
   camera.snap();
   events.emit('intro', { track: cur.track.def.info.id });
   if (params.get('intro') === '0') skipIntro(true);
@@ -275,21 +304,72 @@ function resultsFoot() {
     : `<b>${esc(adminName())}</b> A ile tekrar yarışır · menüye dönüş ${left} sn`;
 }
 
+function standingsFoot() {
+  const left = Math.max(0, Math.ceil(phaseT));
+  const last = !cup || cup.race + 1 >= cup.order.length;
+  const what = last ? 'Sırada kupa kürsüsü' : `Sıradaki: ${esc(DEFS[cup!.order[cup!.race + 1]].info.title)}`;
+  return sdk.standalone
+    ? `${what} · <b>Enter</b> devam · ${left} sn`
+    : `${what} · <b>${esc(adminName())}</b> A ile geçer · ${left} sn`;
+}
+
 function endRace() {
-  phase = 'results';
-  phaseT = RESULTS_TIME;
-  results = rank().map((c) => ({ id: c.id, name: c.name, color: c.color, place: c.place, time: c.finished }));
+  const ranked = rank();
+  results = ranked.map((c) => ({ id: c.id, name: c.name, color: c.color, place: c.place, time: c.finished }));
   hud.setRaceVisible(false);
   hud.clearEvents();
   events.emit('raceEnd', { results });
+  if (cup) return showStandings(ranked);
+  phase = 'results';
+  phaseT = RESULTS_TIME;
   podium.show(results, { title: cur.track.def.info.title, env: cur.track.def.env, foot: resultsFoot() });
+  syncAll(true);
+}
+
+/** Kupa: yarış puanlarını işle, ara tabloyu aç (bitiremeyenler kalan sıralarına göre puan alır). */
+function showStandings(ranked: Car[]) {
+  const c = cup!;
+  c.rows = applyRace(c.rows, c.race, ranked.map((x) => ({ id: x.id, name: x.name, color: x.color, place: x.place, bot: x.bot })));
+  phase = 'standings';
+  phaseT = STANDINGS_TIME;
+  const rows = c.rows.map(({ id, name, color, bot, pts, gained, rank, prevRank }) => ({ id, name, color, bot, pts, gained, rank, prevRank }));
+  const races = c.order.length;
+  const last = c.race + 1 >= races;
+  cupTable.show(rows, {
+    kicker: last ? `Kupa · son yarış ${races}/${races}` : `Kupa · Yarış ${c.race + 1}/${races}`,
+    title: cur.track.def.info.title,
+    foot: standingsFoot(),
+  });
+  events.emit('cupStanding', { race: c.race + 1, races, rows, next: last ? null : DEFS[c.order[c.race + 1]].info.id });
+  syncAll(true);
+}
+
+/** Ara tablodan sonra: sıradaki yarış ya da kupa kürsüsü (yönetici A ya da süre). */
+function cupNext() {
+  if (phase !== 'standings' || !cup) return;
+  cupTable.hide();
+  if (cup.race + 1 < cup.order.length) {
+    cup.race++;
+    startRace();
+  } else cupFinish();
+}
+
+function cupFinish() {
+  const c = cup!;
+  phase = 'results';
+  phaseT = RESULTS_TIME;
+  const entries = rankCup(c.rows).map((r) => ({ id: r.id, name: r.name, color: r.color, place: r.rank, time: null, value: `${r.pts} puan` }));
+  results = entries.map(({ id, name, color, place }) => ({ id, name, color, place, time: null }));
+  events.emit('cupEnd', { entries });
+  podium.show(entries, { title: 'Kupa', env: cur.track.def.env, foot: resultsFoot() });
   syncAll(true);
 }
 
 function finishGame() {
   if (sdk.standalone) return goSelect();
   phase = 'done';
-  sdk.end(results.map((r) => ({ id: r.id, place: r.place, time: r.time })));
+  const pts = new Map(cup?.rows.map((r) => [r.id, r.pts]));
+  sdk.end(results.map((r) => ({ id: r.id, place: r.place, time: r.time, ...(cup ? { pts: pts.get(r.id) ?? 0 } : {}) })));
 }
 
 function rank() {
@@ -411,6 +491,12 @@ function step(dt: number) {
     if (Math.ceil(phaseT) !== Math.ceil(phaseT + dt)) podium.setFoot(resultsFoot());
     if (phaseT <= 0) finishGame();
     return;
+  } else if (phase === 'standings') {
+    // Kupa ara tablosu: simülasyon durur, arkada pist yörünge kamerasıyla döner.
+    phaseT -= dt;
+    if (Math.ceil(phaseT) !== Math.ceil(phaseT + dt)) cupTable.setFoot(standingsFoot());
+    if (phaseT <= 0) cupNext();
+    return;
   }
 
   const racing = phase === 'race';
@@ -505,7 +591,8 @@ let syncTimer = 0;
 
 function padState(id: string): PadState {
   const c = carById(id);
-  const ph: RacePhase = phase === 'intro' ? 'countdown' : phase === 'done' ? 'results' : phase;
+  // Kupa ara tablosu kumandada sonuç gibi: yalnız yöneticinin A'sı (devam).
+  const ph: RacePhase = phase === 'intro' ? 'countdown' : phase === 'done' || phase === 'standings' ? 'results' : phase;
   const st: PadState = {
     phase: ph,
     admin: id === adminId(),
@@ -574,6 +661,12 @@ sdk.onPlayers((list) => {
 const menu = createMenu({
   phase: () => phase,
   hasBots: !sdk.standalone,
+  cup: () => mode === 'cup',
+  toggleMode() {
+    mode = mode === 'cup' ? 'single' : 'cup';
+    refreshSelect();
+    syncAll(true);
+  },
   track(dir) {
     sel = (sel + dir + DEFS.length) % DEFS.length;
     loadTrack(sel);
@@ -587,6 +680,7 @@ const menu = createMenu({
   },
   start: () => startRace(),
   again: () => goSelect(),
+  next: () => cupNext(),
   redraw: () => refreshSelect(),
 });
 const pads = createPads(sdk, {
@@ -647,10 +741,11 @@ function render(dt: number) {
   particles.update(dt);
 
   const subjects = cars.map((c) => ({ car: c, pos: views.get(c.id)!.root.position }));
-  const mode: CamMode = phase === 'select' ? 'orbit' : phase === 'intro' ? 'intro' : cars.length === 1 ? 'solo' : 'group';
-  camera.update(dt, time, mode, subjects, INTRO_TIME - phaseT);
+  const camMode: CamMode = phase === 'select' || phase === 'standings' ? 'orbit' : phase === 'intro' ? 'intro' : cars.length === 1 ? 'solo' : 'group';
+  camera.update(dt, time, camMode, subjects, INTRO_TIME - phaseT);
   catchUpCheck(dt);
   hud.tick(dt);
+  cupTable.tick(dt);
 
   // İsim etiketleri her karede; tablo ve harita 10 Hz.
   const W = innerWidth, H = innerHeight;
@@ -715,6 +810,15 @@ requestAnimationFrame(frame);
     get paused() { return paused; },
     set paused(v: boolean) { paused = v; },
     get sel() { return sel; },
+    get mode() { return mode; },
+    set mode(v: 'single' | 'cup') { mode = v; refreshSelect(); },
+    /** Süren kupa (yoksa null): pist sırası, yarış (0'dan), satırlar (sıralı). */
+    get cup() { return cup; },
+    get cupTable() { return { active: cupTable.active, rows: cupTable.rows }; },
+    /** Kupa kuralları (birim testi): puan, yarış sayısı, sıra, eşitlik. */
+    cupLib: { cupPoints, cupRaceCount, cupOrder, rankCup, applyRace },
+    trackIds: DEFS.map((d) => d.info.id),
+    cupNext: () => cupNext(),
     get fillBots() { return fillBots; },
     get menuRow() { return menu.row; },
     syncAll,

@@ -19,6 +19,21 @@ export interface PodiumEntry {
   value?: string;
 }
 
+/** Kupa ara tablosunun bir satırı (sıralı; rank 1 = önde). */
+export interface CupStandingRow {
+  id: string;
+  name: string;
+  color: string;
+  bot: boolean;
+  /** Toplam puan. */
+  pts: number;
+  /** Bu yarışta kazandığı puan (yarışta yoksa 0). */
+  gained: number;
+  rank: number;
+  /** Bu yarıştan önceki sıra (ilk yarışta ya da yeni katılanda 0). */
+  prevRank: number;
+}
+
 /** Olay adı → yük. Yeni olay buraya eklenir. */
 export interface RaceEvents {
   /** Açılış turu başladı (yarış kuruldu, araçlar gridde). */
@@ -35,10 +50,16 @@ export interface RaceEvents {
   lastLap: { id: string; name: string };
   /** Bir araç bitirdi. place 1 = kazanan. */
   finish: { id: string; name: string; place: number; time: number; bot: boolean };
-  /** Yarış bitti, kürsü açılıyor. */
+  /** Yarış bitti; tek yarışta kürsü, kupada ara tablo açılıyor. */
   raceEnd: { results: PodiumEntry[] };
-  /** Kürsü ekranı göründü (yarış sonu ya da Paket 6 kupa sonu). */
+  /** Kürsü ekranı göründü (tek yarış sonu ya da kupa sonu). */
   podium: { title: string; entries: PodiumEntry[] };
+  /** Kupa başladı (ilk yarışın açılış turundan hemen önce). order: pist kimlikleri sırayla. */
+  cupStart: { races: number; order: string[] };
+  /** Kupa ara tablosu açıldı (her yarıştan sonra, son yarıştan sonra da). race 1'den; next: sıradaki pist (son yarışta null). */
+  cupStanding: { race: number; races: number; rows: CupStandingRow[]; next: string | null };
+  /** Kupa bitti; ardından kupa kürsüsü (`podium` olayı da gelir). */
+  cupEnd: { entries: PodiumEntry[] };
   /** Oyun içi kısa anlar (ses için kanca; ekranda zaten görünüyorlar). */
   item: { id: string; kind: ItemKind; action: 'got' | 'use' };
 }

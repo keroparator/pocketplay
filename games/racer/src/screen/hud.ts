@@ -77,7 +77,8 @@ export class Hud {
   // ---------------------------------------------------- seçim
   /**
    * Pist seçimi (oyun menüsü). Yönetici ortak kumandayla gezer: ↑↓ satır, ←→ değer, A seç.
-   * focus: odaktaki satır ('track' | 'bots' | 'start'); bots null ise bot satırı yok.
+   * focus: odaktaki satır ('mode' | 'track' | 'bots' | 'start'); bots null ise bot satırı yok.
+   * cup: mod satırı (Tek yarış / Kupa); kupada pist kartları sönük, pistler rastgele.
    */
   showSelect(
     tracks: { info: TrackInfo; path: string }[],
@@ -87,6 +88,7 @@ export class Hud {
     standalone: boolean,
     bots: { on: boolean; n: number } | null = null,
     focus = 'track',
+    cup: { on: boolean; races: number } = { on: false, races: 0 },
   ) {
     this.selectEl.classList.remove('hidden');
     const cards = tracks
@@ -106,7 +108,9 @@ export class Hud {
     const hint = standalone
       ? '<b>Oklar</b> gez · <b>Enter</b> seç'
       : `<b>${esc(adminName)}</b> kumandayla seçer · yön ve A`;
-    this.selectEl.innerHTML = `<h1>Roket <span>Ralli</span></h1><div class="cards${focus === 'track' ? ' focus' : ''}">${cards}</div><div class="opts">${opts}</div><div class="players">${pl}</div><div class="hint">${hint}</div>`;
+    const modeText = cup.on ? `Kupa · ${cup.races} yarış` : 'Tek yarış';
+    const mode = `<div class="opts"><div class="opt mode${focus === 'mode' ? ' focus' : ''}"><span class="k">Mod</span><span class="v">${modeText}</span></div></div>`;
+    this.selectEl.innerHTML = `<h1>Roket <span>Ralli</span></h1>${mode}<div class="cards${focus === 'track' ? ' focus' : ''}${cup.on ? ' off' : ''}">${cards}</div><div class="opts">${opts}</div><div class="players">${pl}</div><div class="hint">${hint}</div>`;
   }
   hideSelect() {
     this.selectEl.classList.add('hidden');
@@ -169,12 +173,12 @@ export class Hud {
    * Açılış turu yazısı: köşede pist adı ve tur sayısı, sağ altta sessiz atlama göstergesi.
    * null = gizle.
    */
-  intro(info: { title: string; laps: number; skipKey: string } | null) {
+  intro(info: { title: string; laps: number; skipKey: string; cup?: string } | null) {
     if (!info) {
       this.introEl.classList.add('hidden');
       return;
     }
-    this.introEl.innerHTML = `<div class="ttl"><h1>${esc(info.title)}</h1><p>${info.laps} tur</p></div><div class="skip"><b>${esc(info.skipKey)}</b>Geç</div>`;
+    this.introEl.innerHTML = `<div class="ttl"><h1>${esc(info.title)}</h1><p>${info.laps} tur${info.cup ? ` · <span class="cupn">${esc(info.cup)}</span>` : ''}</p></div><div class="skip"><b>${esc(info.skipKey)}</b>Geç</div>`;
     this.introEl.classList.remove('hidden', 'notitle');
   }
 

@@ -56,8 +56,6 @@ export class RaceCamera {
   private fov = new Spring(56, 2);
   private lift = new Spring(0, 5);
   private trauma = 0;
-  /** Grup kamerasının baktığı ilerleme değeri (yakalama kuralı için). */
-  centerDist = 0;
   private snapNext = true;
   private groupPos = new THREE.Vector3();
   private groupLook = new THREE.Vector3();
@@ -153,7 +151,6 @@ export class RaceCamera {
         sv += Math.abs(f.car.v) / focus.length;
       }
       const cS = sd / sw;
-      this.centerDist = cS;
       const cD = (sl / sw) * 0.5;
       // Yön: ilerideki teğetlerin ortalaması.
       let tx = 0, tz = 0;

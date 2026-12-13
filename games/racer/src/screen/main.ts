@@ -56,6 +56,12 @@ const CATCHUP_GAP = 170;
  *  (Önceki 55 m / 2 sn çok sıktı: çöl yarışında 3 dakikada ~20 bildirim.) */
 const CATCHUP_OFFSCREEN_GAP = 80;
 const CATCHUP_DELAY = 3;
+/** Geri konan araç kadrajdaki grubun son aracının bu kadar (m) gerisine konur. */
+const CATCHUP_BEHIND = 3;
+/** Konacağı nokta bu kenar payıyla (NDC) kadraj içinde olmalı; değilse öne alınır. */
+const CATCHUP_FRAME = 0.8;
+/** Geri getirilen araç bu kadar sn yeniden geri getirilmez (art arda geri getirme olmasın). */
+const CATCHUP_COOLDOWN = 8;
 
 // ------------------------------------------------------------------ çizim kurulumu
 const canvas = document.getElementById('c') as HTMLCanvasElement;
@@ -521,6 +527,7 @@ function step(dt: number) {
       c.inB = false;
     }
     if ((c.bot || c.finished != null) && racing) botThink(track, c, cars, cur.rockets, dt, useItem);
+    if (c.respawnDist != null && !c.falling && c.respawn > 0 && c.respawn <= dt) catchUpPlace(c);
     if (c.finished != null && !c.bot) c.item = null;
     stepCar(track, c, dt, { racing, emit: onPhys });
   }
@@ -567,37 +574,63 @@ function step(dt: number) {
   if (endAt != null && raceTime >= endAt) endRace();
 }
 
-/** Micro Machines kuralı: kadraj dışında kalan ve çok geride olan araç, grubun arkasına geri konur. */
+/** Micro Machines kuralı: kadraj dışında kalan ve çok geride olan araç, grubun arkasına geri konur.
+ *  Burada yalnız karar verilir; yer, araç görünmez kaldığı 0,7 sn'nin sonunda `catchUpPlace` ile o anki
+ *  gruba göre seçilir (önceden karar anında seçiliyordu: grup o sürede ~20 m ilerliyor, araç kadrajın
+ *  altından giriyordu). */
 function catchUpCheck(dt: number) {
   if (phase !== 'race') return;
   const active = cars.filter((c) => c.finished == null && c.respawn <= 0);
   if (active.length < 2) return;
   const lead = Math.max(...active.map((c) => c.dist));
-  const onScreen = active.filter((c) => !camera.offscreen(views.get(c.id)!.root.position, 1.0));
   for (const c of active) {
     const v = views.get(c.id)!;
     const off = camera.offscreen(v.root.position);
     const behind = lead - c.dist;
-    if (c.ghost > 0) c.offT = 0;
+    c.catchCd = Math.max(0, c.catchCd - dt);
+    if (c.ghost > 0 || c.catchCd > 0) c.offT = 0;
     else if ((off && behind > CATCHUP_OFFSCREEN_GAP && !c.air) || behind > CATCHUP_GAP) c.offT += dt;
     else c.offT = Math.max(0, c.offT - dt * 2);
     if (c.offT > CATCHUP_DELAY) {
       c.offT = 0;
-      const tail = onScreen.filter((o) => o !== c).reduce((m, o) => Math.min(m, o.dist), Infinity);
-      // Görünen kuyruğun biraz gerisine, ama kameranın baktığı yerin yakınına (kadraj içinde kalsın).
-      let target = Math.min((Number.isFinite(tail) ? tail : lead) - 5, camera.centerDist - 12);
-      target = Math.max(target, c.dist);
-      let tries = 0;
-      while (unsafeAt(cur.track, cur.track.wrap(target)) && tries++ < 30) target += 4;
       c.respawn = 0.7;
       c.falling = false;
-      c.respawnS = cur.track.wrap(target);
-      c.respawnDist = target;
+      // Yedek hedef (araç konmadan grup kaybolursa); asıl yer catchUpPlace'te.
+      c.respawnDist = Math.max(c.dist, lead - 20);
+      c.respawnS = cur.track.wrap(c.respawnDist);
+      c.catchCd = CATCHUP_COOLDOWN;
       stats.catchups++;
       hud.toast(`${c.name} gruba geri getirildi`, c.color);
       syncOne(c.id, true);
     }
   }
+}
+
+const _cp = new THREE.Vector3();
+/** Gruba geri getirilen aracın yeri ve hızı, konmadan hemen önce: kadrajdaki grubun son aracının
+ *  CATCHUP_BEHIND m gerisi; o nokta ekranın alt kenarına çok yakınsa kadraj içine girene kadar öne. Hız
+ *  grubun ortalaması (üstüne standart boost, physics.ts). Rampa/boşluk/çamur üstüne konmaz. */
+function catchUpPlace(c: Car) {
+  const track = cur.track;
+  const others = cars.filter((o) => o !== c && o.finished == null && o.respawn <= 0);
+  if (!others.length) return;
+  const vis = others.filter((o) => !camera.offscreen(views.get(o.id)!.root.position, 1.0));
+  const pack = vis.length ? vis : others;
+  let tail = Infinity, front = -Infinity, vSum = 0;
+  for (const o of pack) {
+    tail = Math.min(tail, o.dist);
+    front = Math.max(front, o.dist);
+    vSum += Math.abs(o.v);
+  }
+  let target = tail - CATCHUP_BEHIND;
+  while (target < front && camera.offscreen(track.world(track.wrap(target), 0, _cp), CATCHUP_FRAME)) target += 2;
+  target = Math.max(target, c.dist);
+  let tries = 0;
+  const bad = (x: number) => unsafeAt(track, track.wrap(x)) || track.zoneAt(track.wrap(x), 0)?.kind === 'mud';
+  while (bad(target) && tries++ < 30) target += 4;
+  c.respawnS = track.wrap(target);
+  c.respawnDist = target;
+  c.respawnV = clamp(vSum / pack.length, 14, MAX_SPEED);
 }
 
 // ------------------------------------------------------------------ kumanda eşitleme

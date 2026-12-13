@@ -48,7 +48,7 @@ export const forest: TrackDef = {
     { kind: 'bridge', at: 11, off: 8, len: 26 },
     { kind: 'items', at: 15, off: 0 },
     { kind: 'gap', at: 16, off: 28, len: 13, water: true },
-    { kind: 'boost', at: 20, off: 5, d: 0 },
+    { kind: 'speed', at: 20, off: 5, d: 0 },
   ],
   env: FOREST,
 

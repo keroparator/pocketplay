@@ -53,3 +53,24 @@ export const ITEM_NO_ROCKET_TIME = 20;
 // ---------------------------------------------------------------- botlar
 /** Bu eğriliğin (1/m) üstündeki virajda bot drift eder. Tahmin. */
 export const BOT_DRIFT_K = 0.02;
+
+// ---------------------------------------------------------------- zemin bölgeleri (Paket 9; track.ts `Zone`)
+// Hız şeridi ayrı sabit almaz: girişte bir kez standart boost (`giveBoost(c, 'pad')`).
+/** Çamurda hız sınırı çarpanı (boost dahil). Tahmin: ~%40 yavaş, kısa çamur ~0,5 sn kaybettirir. */
+export const MUD_SPEED = 0.6;
+/** Çamurda hız sınırının üstündeyken yavaşlama (m/s²; normal yolda 14). Tahmin. */
+export const MUD_DECEL = 24;
+/** Buzda tutunma (normal 9, drift 2.6): düşük → direksiyon verince arka kendiliğinden kayar. Tahmin. */
+export const ICE_GRIP = 1.7;
+/** Buzda dönüş keskinliği çarpanı (kayarken burun daha çok döner). Tahmin. */
+export const ICE_TURN = 1.2;
+/** Buzda kaymadan gelen hız kaybı (normal 0.7): buz hızı korur. Tahmin. */
+export const ICE_SLIP_LOSS = 0.15;
+/** Buzda hızlanma çarpanı (teker patinaj yapar). Tahmin. */
+export const ICE_ACCEL = 0.7;
+
+// ---------------------------------------------------------------- botlar ve kestirme
+/** Bot bir turda kestirmeye bu olasılıkla girer (tur başına yeniden seçilir). Tahmin. */
+export const BOT_SHORTCUT_P = 0.5;
+/** Bot hız şeridine bu kadar ileriden (m) yönelir. */
+export const BOT_PAD_LOOK = 45;

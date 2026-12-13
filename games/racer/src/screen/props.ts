@@ -165,6 +165,7 @@ export function scatter(
     }
     const nr = track.nearest(x, z);
     if (nr.dist < minD || nr.dist > maxD) continue;
+    if (track.branches.length && !track.clearOfBranches(x, z, Math.max(1, minD - track.wallD))) continue;
     if (ok && !ok(x, z, nr)) continue;
     out.push({ x, z, y: track.terrainH(x, z), s: 1 });
   }

@@ -1,32 +1,78 @@
 // Bot sürücü: pist çizgisini ileriden hedefler, keskin virajda drift eder (fren + yön), boşluk öncesi asla frenlemez,
-// öndekinin rüzgâr tünelini kullanır, eşyalarını mantıklı anlarda kullanır.
-import { MAX_SPEED, sDelta, type Car } from './physics';
+// öndekinin rüzgâr tünelini kullanır, eşyalarını mantıklı anlarda kullanır. Zemin: hız şeridine yönelir, çamurdan
+// (yolun tamamını kaplamıyorsa) kaçar, buzda daha erken yavaşlar. Kestirme: her tur yazı tura ile girer ya da girmez.
+import { MAX_SPEED, msOf, sDelta, type Car } from './physics';
 import type { Rockets } from './items';
 import type { Track } from './track';
-import { BOT_DRIFT_K, DRAFT_MAX, DRAFT_MIN, DRIFT_CHARGE, DRIFT_KEEP_SPEED, DRIFT_MIN_SPEED, DRIFT_STEER_IN } from './tuning';
+import {
+  BOT_DRIFT_K, BOT_PAD_LOOK, BOT_SHORTCUT_P, DRAFT_MAX, DRAFT_MIN, DRIFT_CHARGE, DRIFT_KEEP_SPEED, DRIFT_MIN_SPEED, DRIFT_STEER_IN,
+} from './tuning';
 import { angDiff, clamp } from './util';
 
-export function botThink(track: Track, c: Car, cars: Car[], rockets: Rockets, dt: number, use: (c: Car) => void) {
+/** İlerideki (BOT_PAD_LOOK içinde) ya da üstündeki bölgeye göre hedef çizgi: hız şeridine yönel, çamurdan kaç. */
+function zoneLine(path: Track, c: Car, lineD: number) {
+  const lim = path.hw - 1.2;
+  for (const z of path.zones) {
+    const ahead = path.closed ? path.wrap(z.s0 - c.s) : z.s0 - c.s;
+    const inside = path.closed ? path.wrap(c.s - z.s0) <= z.len : c.s >= z.s0 && c.s <= z.s0 + z.len;
+    if (!inside && !(ahead > 0 && ahead < BOT_PAD_LOOK)) continue;
+    const mid = (z.d0 + z.d1) / 2;
+    if (z.kind === 'speed') {
+      if (Math.abs(mid) <= lim && !inside) return mid;
+    } else if (z.kind === 'mud' && lineD > z.d0 - 1.5 && lineD < z.d1 + 1.5) {
+      // Kenardan geçilebiliyorsa en yakın temiz tarafa; yolun tamamını kaplıyorsa olduğu gibi.
+      const left = z.d0 - 1.8, right = z.d1 + 1.8;
+      const okL = left >= -lim, okR = right <= lim;
+      if (okL && (!okR || Math.abs(left - lineD) < Math.abs(right - lineD))) return left;
+      if (okR) return right;
+    }
+  }
+  return lineD;
+}
+
+export function botThink(main: Track, c: Car, cars: Car[], rockets: Rockets, dt: number, use: (c: Car) => void) {
+  const track = main.path(c.br);
   const look = 7 + Math.abs(c.v) * 0.55;
-  const aheadK = track.at(c.s + look).k;
-  // Virajın içine biraz yaklaş, kendi şeridini koru.
+  let aheadK = track.at(c.s + look).k;
+  // Virajın içine biraz yaklaş, kendi şeridini koru (dar yolda şerit de daralır).
   let kAhead = 0;
   for (let o = 10; o <= 60; o += 10) kAhead += track.at(c.s + o).k / 6;
   const inside = clamp(kAhead * 260, -1, 1) * track.hw * 0.45;
-  let lineD = c.lane + inside;
+  let lineD = c.lane * (track.hw / main.hw) + inside;
   // Rüzgâr tüneli: düzlükte öndeki yakın rakibin arkasına geç; boostluyken ya da çok yakınken yanından geç.
   if (Math.abs(kAhead) < 0.01) {
     let lead: Car | null = null;
     let best = DRAFT_MAX + 6;
     for (const o of cars) {
-      if (o === c || o.respawn > 0 || o.finished != null) continue;
-      const ahead = sDelta(track, c.s, o.s);
+      if (o === c || o.respawn > 0 || o.finished != null || o.br !== c.br) continue;
+      const ahead = sDelta(main, msOf(main, c), msOf(main, o));
       if (ahead > 1 && ahead < best && Math.abs(o.d - c.d) < 4) {
         best = ahead;
         lead = o;
       }
     }
     if (lead) lineD = c.turbo > 0 || best < DRAFT_MIN + 0.5 ? lead.d + (c.d >= lead.d ? 2.8 : -2.8) : lead.d;
+  }
+  if (track.zones.length) lineD = zoneLine(track, c, lineD);
+  // Kestirme: tur başına bir kez karar; girecekse ağızdan önce kestirmenin tarafına geç (driftsiz).
+  let toCut = false;
+  if (c.br < 0 && main.branches.length) {
+    const lap = Math.floor(c.dist / main.L);
+    if (c.cutLap !== lap) {
+      c.cutLap = lap;
+      c.cutWant = Math.random() < BOT_SHORTCUT_P;
+    }
+    if (c.cutWant) {
+      for (const b of main.branches) {
+        const toFork = b.sA - c.s;
+        if (toFork > -8 && toFork < 70) {
+          lineD = b.dA + Math.sign(b.dA) * 0.8;
+          // Ön besleme ana yolun değil kestirmenin eğriliğinden (ana yol ağızda kıvrılıyor olabilir).
+          aheadK = b.path.at(b.uOf(c.s) + look).k;
+          toCut = true;
+        }
+      }
+    }
   }
   const targetD = clamp(lineD, -track.hw + 1.2, track.hw - 1.2);
   // Hedef noktaya göre istenen göreli açı.
@@ -35,28 +81,30 @@ export function botThink(track: Track, c: Car, cars: Car[], rockets: Rockets, dt
   const err = angDiff(c.psi, want);
   c.inS = clamp(err * 4, -1, 1);
 
-  // Fren: önümüzdeki en keskin viraja göre güvenli hız.
+  // Fren: önümüzdeki en keskin viraja göre güvenli hız (buzda daha temkinli).
   let gapAhead = false;
   for (const g of track.gaps) {
-    const dd = ((g.rampS - c.s) % track.L + track.L) % track.L;
-    if (dd < 90) gapAhead = true;
+    const dd = track.closed ? ((g.rampS - c.s) % track.L + track.L) % track.L : g.rampS - c.s;
+    if (dd >= 0 && dd < 90) gapAhead = true;
   }
   let kmax = 0;
   for (let o = 5; o <= 10 + c.v * 1.1; o += 5) kmax = Math.max(kmax, Math.abs(track.at(c.s + o).k));
-  const safe = Math.sqrt(16 / Math.max(kmax, 1e-4)) + 4;
+  const safe = (Math.sqrt(16 / Math.max(kmax, 1e-4)) + 4) * (c.ground === 'ice' ? 0.85 : 1);
   const slow = !gapAhead && c.v > safe && c.v > 14;
   // Keskin virajda drift (fren + yön): DRIFT_CHARGE dolana kadar tutar, sonra viraj hâlâ keskin değilse bırakır (boost).
   // Drift sırasında direksiyon DRIFT_STEER_IN'in altına inmez (yoksa tam fren olurdu).
   let kNear = 0;
   for (let o = 0; o <= 20; o += 5) kNear = Math.max(kNear, Math.abs(track.at(c.s + o).k));
   const kHere = Math.max(Math.abs(track.at(c.s).k), Math.abs(track.at(c.s + 6).k));
-  const drift = c.drift
+  const drift = toCut
+    ? false
+    : c.drift
     ? !gapAhead && c.v > DRIFT_KEEP_SPEED + 2 && (c.driftT < DRIFT_CHARGE + 0.08 ? kNear > BOT_DRIFT_K * 0.3 : kHere > BOT_DRIFT_K)
     : !gapAhead && kNear > BOT_DRIFT_K && c.v > DRIFT_MIN_SPEED + 1;
   if (drift) {
     c.inB = true;
     c.inS = (c.inS >= 0 ? 1 : -1) * Math.max(Math.abs(c.inS), DRIFT_STEER_IN + 0.1);
-  } else c.inB = slow;
+  } else c.inB = slow && !toCut;
   if (c.v < 4 && Math.abs(err) > 1.2) c.inB = false;
 
   // Eşya.

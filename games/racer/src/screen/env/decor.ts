@@ -221,7 +221,7 @@ export function buildDecor(track: Track, b: Biome, groundAt: GroundAt) {
       const q = side(s, d);
       if (inChannel(track, q.x, q.z, 1)) continue;
       // Yolun öbür koluna taşmasın (pist kendine yakın geçiyorsa).
-      if (track.nearest(q.x, q.z).dist < wd + 0.4) continue;
+      if (track.nearest(q.x, q.z).dist < wd + 0.4 || !track.clearOfBranches(q.x, q.z)) continue;
       out.push(q);
     }
     return out;
@@ -257,7 +257,7 @@ export function buildDecor(track: Track, b: Biome, groundAt: GroundAt) {
       const s = c.s0 + ((i + 0.5) / n) * len;
       const d = c.side * (wd + 1.3);
       const q = side(s, d);
-      if (inChannel(track, q.x, q.z, 2)) continue;
+      if (inChannel(track, q.x, q.z, 2) || !track.clearOfBranches(q.x, q.z, 1)) continue;
       // Pano gelen araçlara bakar (+z = -teğet), oklar virajın içini gösterir.
       zA.set(-q.tx, 0, -q.tz).normalize();
       xA.crossVectors(up, zA);
@@ -272,7 +272,7 @@ export function buildDecor(track: Track, b: Biome, groundAt: GroundAt) {
     for (let i = 0; i < k; i++) {
       const s = c.s0 + (i / k) * len + 3;
       const q = side(s, c.side * (wd + 2.6 + r() * 1.5));
-      if (inChannel(track, q.x, q.z, 2)) continue;
+      if (inChannel(track, q.x, q.z, 2) || !track.clearOfBranches(q.x, q.z, 1)) continue;
       const m = mat4(q.x, groundAt(q.x, q.z) - 0.05, q.z, r() * 6.3, 1);
       if (b.decor.bales && (!b.decor.tires || i % 2)) bales.push(m);
       else if (b.decor.tires) tires.push(m);
@@ -306,7 +306,7 @@ export function buildDecor(track: Track, b: Biome, groundAt: GroundAt) {
       if (Math.abs(p.k) > 0.012 || !plainAt(track, s)) continue;
       const sg = k % 2 ? 1 : -1;
       const q = side(s, sg * (wd + 0.9));
-      if (inChannel(track, q.x, q.z, 2)) continue;
+      if (inChannel(track, q.x, q.z, 2) || !track.clearOfBranches(q.x, q.z, 1) || track.openSide[track.idx(s)] === sg) continue;
       const y = groundAt(q.x, q.z) - 0.1;
       // Flama pistin gidiş yönünün tersine dalgalanır (rüzgâr arkadan).
       const ry = Math.atan2(q.tz, -q.tx);

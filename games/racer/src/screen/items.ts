@@ -103,7 +103,7 @@ export class ItemBoxes {
         continue;
       }
       for (const c of cars) {
-        if (c.respawn > 0 || c.item || c.finished != null) continue;
+        if (c.respawn > 0 || c.item || c.finished != null || c.br >= 0) continue;
         if (Math.abs(sDelta(this.track, c.s, b.s)) < 1.9 && Math.abs(c.d - b.d) < 1.8 && c.y - b.pos.y < 3) {
           b.t = BOX_RESPAWN;
           give(c);
@@ -132,6 +132,8 @@ export class ItemBoxes {
 export interface Rocket {
   owner: Car;
   target: Car | null;
+  /** Bulunduğu yol (-1 ana pist, 0.. kestirme); s/d o yolun koordinatı. */
+  br: number;
   s: number;
   d: number;
   y: number;
@@ -189,9 +191,9 @@ export class Rockets {
       this.group.add(view);
     }
     view.visible = true;
-    const s = this.track.wrap(owner.s + 2.6);
+    const s = this.track.path(owner.br).wrap(owner.s + 2.6);
     const r: Rocket = {
-      owner, target, s, d: owner.d, y: owner.y + 0.9, life: ROCKET_LIFE,
+      owner, target, br: owner.br, s, d: owner.d, y: owner.y + 0.9, life: ROCKET_LIFE,
       pos: new THREE.Vector3(), prevPos: new THREE.Vector3(), yaw: 0, view,
     };
     this.place(r);
@@ -201,7 +203,7 @@ export class Rockets {
 
   private place(r: Rocket) {
     r.prevPos.copy(r.pos);
-    const p = this.track.at(r.s);
+    const p = this.track.path(r.br).at(r.s);
     r.pos.set(p.x - p.tz * r.d, r.y, p.z + p.tx * r.d);
     r.yaw = Math.atan2(p.tz, p.tx);
   }
@@ -211,18 +213,28 @@ export class Rockets {
     for (const r of this.list) {
       r.life -= dt;
       const ds = ROCKET_SPEED * dt;
-      r.s = this.track.wrap(r.s + ds);
+      let path = this.track.path(r.br);
+      r.s = path.wrap(r.s + ds);
+      // Kestirmenin sonunda ana piste geçer.
+      if (r.br >= 0 && r.s >= path.L - 1) {
+        const w = path.world(r.s, r.d, new THREE.Vector3());
+        const nm = this.track.nearest(w.x, w.z, this.track.branches[r.br].msOf(r.s));
+        r.br = -1;
+        r.s = nm.s;
+        r.d = nm.d;
+        path = this.track;
+      }
       const t = r.target;
-      if (t && t.respawn <= 0 && t.finished == null) {
+      if (t && t.respawn <= 0 && t.finished == null && t.br === r.br) {
         r.d += Math.max(-11 * dt, Math.min(11 * dt, t.d - r.d));
       }
       // Yolu izler, hafifçe süzülür.
-      const ground = Math.max(this.track.at(r.s).y, this.track.roadY(r.s, r.d));
+      const ground = Math.max(path.at(r.s).y, path.roadY(r.s, r.d));
       r.y += (ground + 0.9 - r.y) * Math.min(1, dt * 8);
       this.place(r);
       for (const c of cars) {
-        if (c === r.owner || c.respawn > 0 || c.ghost > 0 || r.life <= 0) continue;
-        if (Math.abs(sDelta(this.track, r.s, c.s)) < 2.2 && Math.abs(c.d - r.d) < 1.7 && Math.abs(c.y + 0.6 - r.y) < 2.2) {
+        if (c === r.owner || c.respawn > 0 || c.ghost > 0 || r.life <= 0 || c.br !== r.br) continue;
+        if (Math.abs(r.br < 0 ? sDelta(this.track, r.s, c.s) : r.s - c.s) < 2.2 && Math.abs(c.d - r.d) < 1.7 && Math.abs(c.y + 0.6 - r.y) < 2.2) {
           r.life = -1;
           onHit(c, r);
         }

@@ -636,7 +636,7 @@ export class CarView {
       fleet.wheels.setMatrixAt(i * 4 + j, _m);
     });
     // Blob gölge: aracın altındaki yola, yükseldikçe küçülür.
-    const ground = this.track.roadY(c.s, c.d);
+    const ground = this.track.path(c.br).roadY(c.s, c.d);
     const hgt = this.root.position.y - ground;
     const f = hgt < 12 && hgt > -1 ? clamp(1 - hgt / 12, 0.25, 1) : 0;
     _e.setFromQuaternion(this.root.quaternion, 'YXZ');

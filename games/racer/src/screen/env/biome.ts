@@ -35,6 +35,8 @@ export interface Biome {
   dust: number;
   /** Lastik izi rengi (yarı saydam çizilir). */
   skid: number;
+  /** Ana pistte kesik orta şerit çizgisi rengi (şehir); yoksa çizilmez. */
+  laneLine?: number;
   /** Arazi paleti: pistin terrainColor'ı kullanır. */
   ground: { a: number; b: number; dark: number; edge: number; rock: number; low: number };
 
@@ -43,7 +45,8 @@ export interface Biome {
   clouds: { count: number; color: number; shade: number } | null;
   /** Uzak dağ halkaları: içten dışa; renkler sise doğru açılır (atmosferik perspektif). */
   mountains: {
-    kind: 'peak' | 'mesa';
+    /** Zirve, kaya sütunu ya da uzak şehir silueti (kule kümeleri). */
+    kind: 'peak' | 'mesa' | 'city';
     layers: { color: number; count: number; height: number; dist: number }[];
     /** Zirve karı (peak). */
     snow?: number;

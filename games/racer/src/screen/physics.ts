@@ -1,12 +1,15 @@
 // Araç fiziği pist koordinatlarında: s (pist boyunca), d (sağa sapma), psi (pist teğetine göre burun açısı),
 // beta (hız yönü; psi'den geride kalınca kayma/drift olur). Dikeyde y ve vy: rampada havalanma, balistik uçuş.
+// Araç kestirmedeyken (`br >= 0`) s/d/psi kestirme yolunun koordinatıdır; `dist` her zaman ana pist
+// ilerlemesidir (track.ts `Branch`). Zemin bölgesi (hız şeridi/çamur/buz) her adımda `zoneAt` ile okunur.
 import * as THREE from 'three';
 import type { ItemKind } from '../protocol';
-import { F_BOOST, F_GAP, F_RAMP, type Track } from './track';
+import { F_GAP, F_RAMP, type Track, type ZoneKind } from './track';
 import { angDiff, clamp } from './util';
 import {
   BOOST_ACCEL, BOOST_MUL, BOOST_TIME, DRAFT_DECAY, DRAFT_LAT, DRAFT_MAX, DRAFT_MIN, DRAFT_MIN_SPEED, DRAFT_TIME,
   DRIFT_CHARGE, DRIFT_DECEL, DRIFT_GRIP, DRIFT_KEEP_SPEED, DRIFT_MIN_SPEED, DRIFT_SLIP_LOSS, DRIFT_STEER_IN, DRIFT_TURN,
+  ICE_ACCEL, ICE_GRIP, ICE_SLIP_LOSS, ICE_TURN, MUD_DECEL, MUD_SPEED,
 } from './tuning';
 
 export const STEP = 1 / 120;
@@ -61,6 +64,13 @@ export interface Car {
   draftT: number;
   /** Hız şeridi üstünde mi (girişte bir kez boost). */
   onPad: boolean;
+  /** Altındaki zemin bölgesi (havadayken null). */
+  ground: ZoneKind | null;
+  /** Bulunduğu yol: -1 ana pist, 0.. kestirme (track.branches). */
+  br: number;
+  /** Bot: kestirme kararı bu tur için verildi mi, girecek mi. */
+  cutLap: number;
+  cutWant: boolean;
   /** Etkin eşyanın toplam süresi (activeT oranı için). */
   activeMax: number;
   stun: number;
@@ -95,7 +105,7 @@ export function createCar(p: { id: string; name: string; color: string }, bot: b
     s: 0, d: 0, psi: 0, beta: 0, v: 0, y: 0, vy: 0, air: false, airT: 0,
     dist: 0, finished: null, place: 1, steer: 0,
     inS: 0, inB: false, inAt: 0,
-    item: null, shield: 0, turbo: 0, boostSeq: 0, drift: false, driftT: 0, draftT: 0, onPad: false,
+    item: null, shield: 0, turbo: 0, boostSeq: 0, drift: false, driftT: 0, draftT: 0, onPad: false, ground: null, br: -1, cutLap: -99, cutWant: false,
     activeMax: 1, stun: 0, spin: 0,
     respawn: 0, respawnS: 0, respawnDist: null, falling: false, ghost: 0, offT: 0,
     pos: new THREE.Vector3(), prevPos: new THREE.Vector3(), quat: new THREE.Quaternion(), prevQuat: new THREE.Quaternion(),
@@ -124,11 +134,19 @@ export const mech = {
   /** İlk 20 sn'de verilen eşya ve roket sayısı. */
   earlyItems: 0,
   earlyRockets: 0,
+  /** Zemin bölgesine giriş sayısı (tür başına) ve kestirmeye giriş/çıkış (Paket 9). */
+  zones: { speed: 0, mud: 0, ice: 0 } as Record<ZoneKind, number>,
+  cutIn: 0,
+  cutOut: 0,
+  /** Kestirmeden çıkışta ilerleme farkı (dist − ana pist s'i, tur hariç) en büyük sapma; 0'a yakın olmalı. */
+  cutDrift: 0,
 };
 
 export function resetMech() {
   for (const k of Object.keys(mech.boosts) as BoostSource[]) mech.boosts[k] = mech.botBoosts[k] = 0;
   mech.drifts = mech.botDrifts = mech.earlyItems = mech.earlyRockets = 0;
+  mech.zones.speed = mech.zones.mud = mech.zones.ice = 0;
+  mech.cutIn = mech.cutOut = mech.cutDrift = 0;
   for (const b of mech.items) b.rocket = b.shield = b.turbo = 0;
 }
 
@@ -150,9 +168,16 @@ export function sDelta(track: Track, a: number, b: number) {
   return x;
 }
 
-/** Aracı pistin (s, d) noktasına koyar; ilerleme sayacını kısa yoldan kaydırır. */
+/** Aracın ana pist s'i (kestirmedeyse eşlenmiş değer). */
+export function msOf(track: Track, c: { br: number; s: number }) {
+  return c.br < 0 ? c.s : track.branches[c.br].msOf(c.s);
+}
+
+/** Aracı ana pistin (s, d) noktasına koyar; ilerleme sayacını kısa yoldan kaydırır. */
 export function placeCar(track: Track, c: Car, s: number, d: number, v: number) {
-  c.dist += sDelta(track, c.s, s);
+  c.dist += sDelta(track, msOf(track, c), s);
+  c.br = -1;
+  c.ground = null;
   c.s = track.wrap(s);
   c.d = d;
   c.psi = 0;
@@ -177,7 +202,8 @@ const _c = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 
 /** Dünya konumu ve yönelimi (çizim/kamera için). */
-export function syncPose(track: Track, c: Car, snap = false) {
+export function syncPose(main: Track, c: Car, snap = false) {
+  const track = main.path(c.br);
   c.prevPos.copy(c.pos);
   c.prevQuat.copy(c.quat);
   const p = track.at(c.s);
@@ -211,7 +237,8 @@ export interface StepOpts {
   emit: (e: PhysEvent) => void;
 }
 
-export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
+export function stepCar(main: Track, c: Car, dt: number, o: StepOpts) {
+  const track = main.path(c.br);
   c.ghost = Math.max(0, c.ghost - dt);
   c.scrape = Math.max(0, c.scrape - dt);
   if (c.respawn > 0) {
@@ -224,7 +251,7 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
       c.s = track.wrap(c.s + c.v * 0.3 * dt);
     }
     if (c.respawn <= 0) {
-      placeCar(track, c, c.respawnS, 0, 14);
+      placeCar(main, c, c.respawnS, 0, 14);
       // respawnDist yalnız gruba geri getirmede (main.ts catchUpCheck) dolu: geri dönen otomatik boost alır.
       if (c.respawnDist != null) {
         c.dist = c.respawnDist;
@@ -233,17 +260,23 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
       c.respawnDist = null;
       c.ghost = 1.5;
       c.respawn = 0;
-    } else syncPose(track, c);
+    } else syncPose(main, c);
     return;
   }
   c.shield = Math.max(0, c.shield - dt);
   c.turbo = Math.max(0, c.turbo - dt);
   const p = track.at(c.s);
-  const k = p.k, flags = p.flags;
-  // Hız şeridi: girişte bir kez standart boost.
-  const onPad = (flags & F_BOOST) !== 0 && !c.air;
-  if (onPad && !c.onPad) giveBoost(c, 'pad');
-  c.onPad = onPad;
+  const k = p.k;
+  // Zemin bölgesi: hız şeridine girişte bir kez standart boost; çamur yavaşlatır, buz kaydırır.
+  const zone = c.air ? null : track.zoneAt(c.s, c.d);
+  const ground = zone ? zone.kind : null;
+  if (ground && ground !== c.ground) {
+    mech.zones[ground]++;
+    if (ground === 'speed') giveBoost(c, 'pad');
+  }
+  c.ground = ground;
+  c.onPad = ground === 'speed';
+  const mud = ground === 'mud', ice = ground === 'ice';
 
   let steerIn = 0, brake = false;
   if (c.stun > 0) {
@@ -281,6 +314,7 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
   let vmax = MAX_SPEED * c.skill;
   if (c.turbo > 0) vmax = BOOST_SPEED;
   if (Math.abs(c.d) > track.hw + 0.3) vmax *= 0.82;
+  if (mud) vmax *= MUD_SPEED;
   if (c.finished != null) vmax = 16;
   if (!o.racing) vmax = 0;
 
@@ -292,9 +326,9 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
       if (c.v > 0.5) c.v -= BRAKE * dt;
       else c.v = Math.max(-REVERSE, c.v - 12 * dt);
     } else if (c.v < vmax) {
-      const a = c.turbo > 0 ? BOOST_ACCEL : ACCEL * (1 - 0.55 * clamp(c.v / vmax, 0, 1));
+      const a = (c.turbo > 0 ? BOOST_ACCEL : ACCEL * (1 - 0.55 * clamp(c.v / vmax, 0, 1))) * (ice ? ICE_ACCEL : 1);
       c.v = Math.min(vmax, c.v + a * dt);
-    } else c.v = Math.max(vmax, c.v - 14 * dt);
+    } else c.v = Math.max(vmax, c.v - (mud ? MUD_DECEL : 14) * dt);
     // Yokuşta hafif yavaşlama, inişte hızlanma.
     c.v -= GRAVITY * p.slope * 0.3 * dt;
   } else c.v *= 1 - 0.05 * dt;
@@ -310,6 +344,10 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
     // Fren + direksiyon = drift: daha keskin döner, arka kayar.
     omega *= DRIFT_TURN;
     grip = DRIFT_GRIP;
+  } else if (ice) {
+    // Buz: fren olmadan da direksiyon verilen tarafa kayar (boost yok; boost yalnız drifte çevirince).
+    omega *= ICE_TURN;
+    grip = ICE_GRIP;
   }
   if (c.stun > 0) omega = 0;
   c.psi += omega * dt;
@@ -317,7 +355,7 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
   if (grip > 0) {
     c.beta += angDiff(c.beta, c.psi) * (1 - Math.exp(-grip * dt));
     const slip = Math.abs(angDiff(c.beta, c.psi));
-    c.v -= Math.sign(c.v) * slip * Math.abs(c.v) * (c.drift ? DRIFT_SLIP_LOSS : 0.7) * dt;
+    c.v -= Math.sign(c.v) * slip * Math.abs(c.v) * (c.drift ? DRIFT_SLIP_LOSS : ice ? ICE_SLIP_LOSS : 0.7) * dt;
   }
 
   // Hareket (pist koordinatında).
@@ -326,14 +364,17 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
   const dd = c.v * Math.sin(c.beta) * dt;
   const prevS = c.s;
   c.s = track.wrap(c.s + ds);
-  c.dist += ds;
+  // İlerleme ana pist metresiyle: kestirmede metre başına `progAt` (track.ts Branch).
+  const prog = c.br < 0 ? 1 : main.branches[c.br].progAt(prevS);
+  c.dist += ds * prog;
   c.d += dd;
   c.psi -= k * ds;
   c.beta -= k * ds;
 
-  // Bariyer.
+  // Bariyer (kestirme ağzında aradaki taraf açık; araç orada öbür yola geçer, güvenlik payıyla).
   const lim = track.wallD - 0.95;
-  if (Math.abs(c.d) > lim) {
+  const open = track.openSide[track.idx(c.s)];
+  if (Math.abs(c.d) > lim && !(open && open === Math.sign(c.d) && Math.abs(c.d) < lim + 6)) {
     const sg = Math.sign(c.d);
     c.d = sg * lim;
     const out = Math.sin(c.beta) * Math.sign(c.v || 1) * sg;
@@ -346,6 +387,12 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
         o.emit({ type: 'scrape', car: c });
       }
     }
+  }
+
+  // Kestirme ağzı: yol değişimi (dikey hesap yeni yolun yüzeyiyle sürer).
+  if (main.branches.length && switchPath(main, c)) {
+    syncPose(main, c);
+    return;
   }
 
   // Dikey.
@@ -368,7 +415,7 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
     if (c.y <= ry) {
       if (ry - c.y > 1.3) {
         // Karşı yarın duvarına çarptı: geri sek, düşmeye devam et.
-        c.dist -= ds;
+        c.dist -= ds * prog;
         c.s = prevS;
         c.v = Math.min(c.v, 0) - 2;
       } else {
@@ -390,11 +437,66 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
     const g = track.gaps.find((g) => sDelta(track, g.rampS, c.s) >= -2 && sDelta(track, c.s, g.s1) >= -2);
     c.respawn = RESPAWN_TIME;
     c.falling = true;
-    c.respawnS = (g ? g.s1 : c.s) + 8;
+    // Kestirmede düşen ana pistte, boşluğun ötesine eşlenen noktaya konur.
+    const after = (g ? g.s1 : c.s) + 8;
+    c.respawnS = c.br < 0 ? after : main.branches[c.br].msOf(after);
     c.turbo = 0;
     o.emit({ type: 'fall', car: c });
   }
-  syncPose(track, c);
+  syncPose(main, c);
+}
+
+/** Bu kadar (oran) daha içerideyse öbür yola geçer (sınırda gidip gelmesin). */
+const SWITCH_HYST = 0.08;
+const _w = new THREE.Vector3();
+
+/**
+ * Kestirme ağzında yol değişimi. Açık bölgede araç, bariyer çizgisine oranla hangi yolun içine daha
+ * yakınsa ona geçer (|d| / wallD küçük olan); kestirmenin ucunda her zaman ana piste döner.
+ * Koordinatlar dünya konumundan yeniden hesaplanır, ilerleme (`dist`) eşlemeye göre düzeltilir.
+ */
+export function switchPath(main: Track, c: Car): boolean {
+  const path = main.path(c.br);
+  const i = path.idx(c.s);
+  path.world(c.s, c.d, _w);
+  if (c.br < 0) {
+    if (!main.openSide[i]) return false;
+    for (let b = 0; b < main.branches.length; b++) {
+      const br = main.branches[b];
+      if (!br.nearMain(c.s)) continue;
+      const nb = br.path.nearest(_w.x, _w.z, br.uOf(c.s));
+      if (nb.s <= 0.5 || nb.s >= br.path.L - 1.5) continue;
+      if (nb.dist / br.path.wallD + SWITCH_HYST < Math.abs(c.d) / main.wallD) {
+        moveTo(main, c, b, nb.s, nb.d);
+        mech.cutIn++;
+        return true;
+      }
+    }
+    return false;
+  }
+  const br = main.branches[c.br];
+  const end = c.s >= br.path.L - 1.5 || c.s <= 0.5;
+  if (!end && !path.openSide[i]) return false;
+  const nm = main.nearest(_w.x, _w.z, br.msOf(c.s));
+  if (!end && !(nm.dist / main.wallD + SWITCH_HYST < Math.abs(c.d) / path.wallD)) return false;
+  moveTo(main, c, -1, nm.s, nm.d);
+  mech.cutOut++;
+  // Denetim: ilerleme ana pist s'iyle tutarlı mı (tur sayımı bozulmasın).
+  const lapS = ((c.dist % main.L) + main.L) % main.L;
+  mech.cutDrift = Math.max(mech.cutDrift, Math.abs(sDelta(main, lapS, c.s)));
+  return true;
+}
+
+function moveTo(main: Track, c: Car, br: number, s: number, d: number) {
+  const from = main.path(c.br), to = main.path(br);
+  const h0 = from.heading(c.s), msOld = msOf(main, c);
+  c.br = br;
+  c.s = s;
+  c.d = d;
+  const dh = angDiff(to.heading(s), h0);
+  c.psi += dh;
+  c.beta += dh;
+  c.dist += sDelta(main, msOld, msOf(main, c));
 }
 
 /** Rüzgâr tüneli: rakibin DRAFT_MIN–DRAFT_MAX m arkasında, yanal DRAFT_LAT'tan yakın DRAFT_TIME kalan araç standart boost alır.
@@ -407,8 +509,8 @@ export function stepDraft(track: Track, cars: Car[], dt: number, racing: boolean
     }
     let inTunnel = false;
     for (const o of cars) {
-      if (o === c || o.respawn > 0) continue;
-      const ahead = sDelta(track, c.s, o.s);
+      if (o === c || o.respawn > 0 || o.br !== c.br) continue;
+      const ahead = sDelta(track, msOf(track, c), msOf(track, o));
       if (ahead >= DRAFT_MIN && ahead <= DRAFT_MAX && Math.abs(o.d - c.d) < DRAFT_LAT && Math.abs(o.y - c.y) < 2) {
         inTunnel = true;
         break;
@@ -421,25 +523,33 @@ export function stepDraft(track: Track, cars: Car[], dt: number, racing: boolean
   }
 }
 
+const _pa = { x: 0, z: 0, y: 0, base: 0, tx: 1, tz: 0, k: 0, bank: 0, slope: 0, flags: 0 };
+const _pb = { ..._pa };
+
 /** Araçlar birbirini iter (dünyada daire çarpışması, pist koordinatına geri çevrilir). */
 export function collideCars(track: Track, cars: Car[]) {
+  let reach = 4;
+  for (const b of track.branches) reach = Math.max(reach, 4 * b.prog);
   for (let i = 0; i < cars.length; i++) {
     const a = cars[i];
     if (a.respawn > 0 || a.ghost > 0) continue;
     for (let j = i + 1; j < cars.length; j++) {
       const b = cars[j];
       if (b.respawn > 0 || b.ghost > 0) continue;
-      if (Math.abs(sDelta(track, a.s, b.s)) > 4) continue;
+      if (Math.abs(sDelta(track, msOf(track, a), msOf(track, b))) > reach) continue;
       const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
       const dist = Math.hypot(dx, dz);
       if (dist >= CAR_R * 2 || dist < 1e-4 || Math.abs(a.y - b.y) > 1.4) continue;
       const push = (CAR_R * 2 - dist) / 2;
       const nx = dx / dist, nz = dz / dist;
-      const p = track.at((a.s + sDelta(track, a.s, b.s) / 2 + track.L) % track.L);
-      const ns = nx * p.tx + nz * p.tz;
-      const nd = -nx * p.tz + nz * p.tx;
-      a.s = track.wrap(a.s - ns * push); a.dist -= ns * push; a.d -= nd * push;
-      b.s = track.wrap(b.s + ns * push); b.dist += ns * push; b.d += nd * push;
+      // İtiş her aracın kendi yolunun teğetine göre (kestirme ağzında iki araç farklı yolda olabilir).
+      const pa = track.path(a.br).at(a.s, _pa), pb = track.path(b.br).at(b.s, _pb);
+      const ns = nx * pa.tx + nz * pa.tz;
+      const nd = -nx * pa.tz + nz * pa.tx;
+      const nsb = nx * pb.tx + nz * pb.tz;
+      const ndb = -nx * pb.tz + nz * pb.tx;
+      a.s = track.path(a.br).wrap(a.s - ns * push); a.dist -= ns * push; a.d -= nd * push;
+      b.s = track.path(b.br).wrap(b.s + nsb * push); b.dist += nsb * push; b.d += ndb * push;
       // Arkadan çarpan yavaşlar, öndeki biraz itilir; yandan çarpışmada yön sarsılır.
       // Yaklaşma hızı (pist yönündeki bileşen); esnek olmayan itiş, hız korunur.
       const rel = (a.v - b.v) * ns;

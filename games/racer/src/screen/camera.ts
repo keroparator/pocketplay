@@ -130,12 +130,13 @@ export class RaceCamera {
       const P = focus[0].pos;
       // Düşerken/yeniden konurken kamera yerinde kalır (çukura girmez).
       const hold = c.respawn > 0;
-      const yaw = hold ? this.yaw.x : track.heading(c.s) + (c.v >= 0 ? c.beta : c.psi);
+      const cp = track.path(c.br);
+      const yaw = hold ? this.yaw.x : cp.heading(c.s) + (c.v >= 0 ? c.beta : c.psi);
       const yy = stepA(this.yaw, yaw);
       const fx = Math.cos(yy), fz = Math.sin(yy);
       const lx = hold ? this.lx.x : step(this.lx, P.x + fx * 4);
       const lz = hold ? this.lz.x : step(this.lz, P.z + fz * 4);
-      const ly = hold ? this.ly.x : step(this.ly, Math.max(P.y, track.at(c.s).y) + 1.4);
+      const ly = hold ? this.ly.x : step(this.ly, Math.max(P.y, cp.at(c.s).y) + 1.4);
       const D = step(this.dist, 10 + Math.abs(c.v) * 0.06);
       const ph = step(this.pitch, 0.36);
       this.groupLook.set(lx, ly, lz);

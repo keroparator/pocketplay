@@ -11,8 +11,9 @@ import { Track, type TrackDef } from './track';
 import { forest } from './tracks/forest';
 import { desert } from './tracks/desert';
 import { buildWorld, type World } from './world';
+import * as TUNING from './tuning';
 import {
-  collideCars, createCar, giveBoost, LAPS, mech, placeCar, resetMech, SHIELD_TIME, STEP, stepCar, stepDraft, STUN_TIME, unsafeAt,
+  BOOST_SPEED, collideCars, createCar, giveBoost, LAPS, MAX_SPEED, mech, placeCar, resetMech, SHIELD_TIME, STEP, stepCar, stepDraft, STUN_TIME, unsafeAt,
   type Car, type PhysEvent,
 } from './physics';
 import { ItemBoxes, itemBand, pickItem, Rockets, rollItem } from './items';
@@ -122,7 +123,7 @@ function loadTrack(i: number) {
 type Phase = 'select' | 'intro' | 'countdown' | 'race' | 'standings' | 'results' | 'done';
 let phase: Phase = 'select';
 let phaseT = 0;
-let sel = params.get('track') === 'desert' ? 1 : 0;
+let sel = Math.max(0, DEFS.findIndex((d) => d.info.id === params.get('track')));
 /** Oyun modu (menüde seçilir; doğrudan açılışta ?mode=cup). */
 let mode: 'single' | 'cup' = params.get('mode') === 'cup' ? 'cup' : 'single';
 /**
@@ -751,6 +752,15 @@ function render(dt: number) {
   cur.rockets.render(alpha, time);
   // Toz ve su sıçraması (fx.ts), drift kıvılcımı/rüzgâr/boost.
   const rootOf = (c: Car) => views.get(c.id)!.root;
+  // Zemin sesi: çamurdaki/buzdaki araç sayısına göre (iki araç tam düzey).
+  let onMud = 0, onIce = 0;
+  for (const c of cars) {
+    if (c.respawn > 0 || Math.abs(c.v) < 3) continue;
+    if (c.ground === 'mud') onMud++;
+    else if (c.ground === 'ice') onIce += Math.min(1, 0.4 + Math.abs(c.beta) * 2);
+  }
+  sfx.surface('mud', onMud / 2);
+  sfx.surface('ice', onIce / 2);
   mechFx.surface(dt, cars, rootOf, cur.track.def.env.dust, cur.world.waterAt);
   mechFx.update(dt, cars, rootOf);
   for (const r of cur.rockets.list) particles.emit(r.view.position.x, r.view.position.y, r.view.position.z, 0, 0.5, 0, 0xdedad2, 0.7, 0.6, { grow: 2.5 });
@@ -854,8 +864,10 @@ requestAnimationFrame(frame);
     skipIntro: () => skipIntro(),
     podiumObj: podium,
     stats,
-    /** Mekanik sayaçları: boost kaynakları, driftler, eşya bantları (tuning.ts). */
+    /** Mekanik sayaçları: boost kaynakları, driftler, eşya bantları, zemin bölgeleri, kestirme (tuning.ts). */
     mech,
+    /** Sabitler (testte eşik için). */
+    tuning: { ...TUNING, MAX_SPEED, BOOST_SPEED, LAPS },
     itemBand,
     rollItem,
     scene,

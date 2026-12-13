@@ -426,10 +426,12 @@ export class MechFx {
       if (wy != null && !above && this.dry.get(c) !== false) P.splash(this.v.set(p.x, wy, p.z));
       this.dry.set(c, above);
       if (c.air || c.respawn > 0 || Math.abs(c.v) < 9 || !r.visible) continue;
-      const drift = c.drift;
+      // Çamurda koyu kahve sıçrama, buzda kayarken beyaz kar tozu; ikisi de yoğun.
+      const mud = c.ground === 'mud', ice = c.ground === 'ice' && Math.abs(c.beta - c.psi) > 0.12;
+      const drift = c.drift || mud || ice;
       if (Math.random() < (drift ? 0.9 : 0.35) * P.rate * dt * 60) {
         const yaw = Math.atan2(c.pos.z - c.prevPos.z, c.pos.x - c.prevPos.x);
-        const col = Math.random() < 0.5 ? dust : dark;
+        const col = mud ? (Math.random() < 0.5 ? 0x5a3c22 : 0x7a5634) : ice ? 0xf4fbff : Math.random() < 0.5 ? dust : dark;
         P.emit(p.x - Math.cos(yaw) * 1.9 + (Math.random() - 0.5), p.y + 0.35, p.z - Math.sin(yaw) * 1.9 + (Math.random() - 0.5), (Math.random() - 0.5) * 2, 0.8 + Math.random(), (Math.random() - 0.5) * 2, col, drift ? 0.95 : 0.65, 0.65, { grow: 2.4, drag: 1.5, alpha: 0.6 });
       }
     }

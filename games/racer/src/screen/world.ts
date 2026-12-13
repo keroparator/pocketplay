@@ -3,7 +3,8 @@
 // (`def.env`, env/biome.ts); kalite (quality.ts) ızgara hücresini, gölgeyi, rüzgârı ve süs
 // yoğunluğunu belirler. Her kare `update` (rüzgâr/su zamanı, bulut, gölgeyi kameraya taşıma).
 import * as THREE from 'three';
-import { F_BRIDGE, F_GAP, F_RAMP, type TerrainNear, type Track } from './track';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { F_BRIDGE, F_GAP, F_RAMP, type TerrainNear, type Track, type ZoneKind } from './track';
 import { instanced, merge, tint, type Placement } from './props';
 import { clamp, rng } from './util';
 import type { Quality } from './quality';
@@ -114,6 +115,69 @@ function checkerTex() {
   }, true);
 }
 
+/** Çamur: kahverengi lekeler, kenarlara doğru seyrelir (u yanal, v pist boyunca tekrar). */
+function mudTex() {
+  const r = rng(41);
+  return canvasTex(128, 128, (g) => {
+    g.clearRect(0, 0, 128, 128);
+    for (let i = 0; i < 260; i++) {
+      const x = 6 + r() * 116, y = r() * 128;
+      const edge = Math.min(x, 128 - x) / 64;
+      if (r() > edge * 1.5) continue;
+      const v = 60 + Math.floor(r() * 50);
+      g.fillStyle = `rgba(${v + 40},${v + 14},${v - 20},${0.75 + r() * 0.25})`;
+      g.beginPath();
+      g.ellipse(x, y, 5 + r() * 11, 3 + r() * 7, r() * 3, 0, Math.PI * 2);
+      g.fill();
+      // Ana gövde v'de dikişsiz olsun: üst/alt kenardan taşanları öbür uca da çiz.
+      if (y < 16 || y > 112) {
+        g.beginPath();
+        g.ellipse(x, y < 16 ? y + 128 : y - 128, 8, 5, 0, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    // Islak parlaklık.
+    g.fillStyle = 'rgba(200,170,130,0.35)';
+    for (let i = 0; i < 18; i++) g.fillRect(30 + r() * 68, r() * 128, 2 + r() * 6, 1);
+  });
+}
+
+/** Buz: açık mavi yarı saydam yüzey, beyaz çizik ve çatlaklar. */
+function iceTex() {
+  const r = rng(53);
+  return canvasTex(128, 128, (g) => {
+    g.fillStyle = 'rgba(190,232,250,0.82)';
+    g.fillRect(0, 0, 128, 128);
+    g.fillStyle = 'rgba(255,255,255,0.55)';
+    for (let i = 0; i < 40; i++) {
+      const x = r() * 128, y = r() * 128;
+      g.save();
+      g.translate(x, y);
+      g.rotate(-0.5 + r() * 0.3);
+      g.fillRect(0, 0, 10 + r() * 30, 1 + r() * 1.5);
+      g.restore();
+    }
+    g.strokeStyle = 'rgba(120,180,210,0.7)';
+    g.lineWidth = 1;
+    for (let i = 0; i < 10; i++) {
+      let x = r() * 128, y = r() * 128;
+      g.beginPath();
+      g.moveTo(x, y);
+      for (let k = 0; k < 4; k++) g.lineTo((x += (r() - 0.5) * 30), (y += (r() - 0.5) * 30));
+      g.stroke();
+    }
+  });
+}
+
+/** Kesik orta çizgi (alfa). */
+function dashTex() {
+  return canvasTex(4, 64, (g) => {
+    g.clearRect(0, 0, 4, 64);
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 4, 34);
+  }, true);
+}
+
 function bannerTex() {
   return canvasTex(512, 96, (g) => {
     g.fillStyle = '#1c1c20';
@@ -148,12 +212,14 @@ function ribbon(track: Track, cols: Col[], filter: (i: number) => boolean, vScal
   const uv: number[] = [];
   const idx: number[] = [];
   const nc = cols.length;
-  // Başlangıcı bir boşluk/filtre dışı örnekten seç ki koşular bölünmesin.
-  let start = 0;
-  for (let i = 0; i < n; i++) if (!filter(i)) { start = i; break; }
-  const allOn = (() => { for (let i = 0; i < n; i++) if (!filter(i)) return false; return true; })();
+  // Kapalı pistte başlangıcı bir boşluk/filtre dışı örnekten seç ki koşular bölünmesin; açık yol baştan sona.
+  let start = 0, allOn = false;
+  if (track.closed) {
+    for (let i = 0; i < n; i++) if (!filter(i)) { start = i; break; }
+    allOn = (() => { for (let i = 0; i < n; i++) if (!filter(i)) return false; return true; })();
+  }
   let prevBase = -1;
-  const total = allOn ? n + 1 : n;
+  const total = track.closed ? (allOn ? n + 1 : n) : n - 1;
   for (let k = 0; k <= total; k++) {
     const i = (start + k) % n;
     const on = filter(i) && (allOn || k < n);
@@ -168,7 +234,7 @@ function ribbon(track: Track, cols: Col[], filter: (i: number) => boolean, vScal
       const col = cols[c];
       const y = (col.mode === 'road' ? p.y : p.base) + p.bank * col.d + col.dy;
       pos.push(p.x - p.tz * col.d, y, p.z + p.tx * col.d);
-      const vv = (allOn ? k : k) * track.ds / vScale;
+      const vv = k * track.ds / vScale;
       uv.push(uAcross ? c / (nc - 1) : 0, vv);
     }
     if (prevBase >= 0) {
@@ -205,7 +271,6 @@ export function buildWorld(track: Track, q: Quality): World {
   const def = track.def;
   const env = def.env;
   const root = new THREE.Group();
-  const F = track.flags;
   const b = track.bounds;
   const margin = 240;
 
@@ -285,138 +350,212 @@ export function buildWorld(track: Track, q: Quality): World {
     root.add(terrain);
   }
 
-  // ---------------------------------------------------- yol
-  const hw = track.hw, wd = track.wallD;
-  const notGap = (i: number) => !(F[i] & F_GAP);
-  const plain = (i: number) => !(F[i] & (F_GAP | F_RAMP | F_BRIDGE));
+  // ---------------------------------------------------- yol, bariyer, zemin bölgeleri (ana pist + kestirmeler)
+  // Her şerit malzemesine göre kovaya atılır, sonunda malzeme başına tek geometriye birleşir:
+  // kestirme ve zemin bölgeleri çizim sayısını artırmaz (tür başına bir çizim).
+  const bucket = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const put = (m: THREE.Material, g: THREE.BufferGeometry | null) => {
+    if (!g) return;
+    let list = bucket.get(m);
+    if (!list) bucket.set(m, (list = []));
+    list.push(g);
+  };
   const dirt = dirtTex(def.info.id.length * 13);
   const roadMat = toon({ color: env.road, map: dirt });
+  // Kestirme yolu ağızda ana yolla üst üste biner: derinlikte öne alınır (titreşmesin).
+  const branchRoadMat = toon({ color: env.road, map: dirt });
+  branchRoadMat.polygonOffset = true;
+  branchRoadMat.polygonOffsetFactor = -1;
+  branchRoadMat.polygonOffsetUnits = -4;
+  const rampMat = toon({ map: chevronTex('#3a2a1c', '#ffc933') });
+  const sideMat = toon({ color: env.roadDark, flat: true });
+  const plankMat = toon({ map: plankTex() });
+  const shMat = toon({ color: env.shoulder, map: dirt, flat: true });
+  const kerbMat = toon({ map: stripeTex('#e8463a', '#f4f4f5') });
+  const wallMat = toon({ color: env.wall, flat: true });
+  const zoneMats: Record<ZoneKind, THREE.Material> = {
+    // Hız şeridi parlak (bloom'da parlar); çamur ve buz zeminin üstünde yarı saydam leke.
+    speed: new THREE.MeshBasicMaterial({ map: chevronTex('#0f6e8c', '#7ff3ff'), transparent: true, opacity: 0.95, color: new THREE.Color(1.5, 1.5, 1.5) }),
+    mud: toon({ map: mudTex(), transparent: true }),
+    ice: toon({ map: iceTex(), transparent: true, emissive: 0x1a3440 }),
+  };
+  for (const m of Object.values(zoneMats)) {
+    m.polygonOffset = true;
+    m.polygonOffsetFactor = -2;
+    m.polygonOffsetUnits = -6;
+    m.depthWrite = false;
+  }
+  const fence = env.barrier === 'fence';
+  const posts: Placement[] = [];
+  const legs: Placement[] = [];
+  const mouths: THREE.BufferGeometry[] = [];
   const cols = (from: number, to: number, mode: YMode, dy: number, steps = 4): Col[] =>
     Array.from({ length: steps + 1 }, (_, k) => ({ d: from + ((to - from) * k) / steps, dy, mode }));
 
-  addMesh(root, ribbon(track, cols(-hw, hw, 'road', 0.03), plain, 7), roadMat);
-  // Rampalar: sarı-koyu ok deseni.
-  const rampMat = toon({ map: chevronTex('#3a2a1c', '#ffc933') });
-  addMesh(root, ribbon(track, cols(-hw, hw, 'road', 0.03, 2), (i) => !!(F[i] & F_RAMP) && notGap(i), 5), rampMat);
-  // Rampa yan yüzleri.
-  const sideMat = toon({ color: env.roadDark, flat: true });
-  for (const sg of [-1, 1]) {
-    addMesh(
-      root,
-      ribbon(track, [{ d: sg * hw, dy: 0.03, mode: 'road' }, { d: sg * hw, dy: -0.3, mode: 'base' }], (i) => !!(F[i] & F_RAMP) && notGap(i)),
-      sideMat,
-    );
-  }
-  // Köprü: tahta kalaslar.
-  const plank = plankTex();
-  addMesh(root, ribbon(track, cols(-wd, wd, 'base', 0.03, 2), (i) => !!(F[i] & F_BRIDGE), 3), toon({ map: plank }));
-  // Kenar şeridi (shoulder) + dış etek: arazi uyumsuzluğunu gizler.
-  const shMat = toon({ color: env.shoulder, map: dirt, flat: true });
-  for (const sg of [-1, 1]) {
-    addMesh(
-      root,
-      ribbon(
-        track,
-        [
-          { d: sg * hw, dy: 0.0, mode: 'base' },
-          { d: sg * wd, dy: 0.0, mode: 'base' },
-          { d: sg * (wd + 0.6), dy: -0.4, mode: 'base' },
-          { d: sg * (wd + 2.6), dy: -1.6, mode: 'base' },
-        ],
-        (i) => notGap(i) && !(F[i] & F_BRIDGE),
-        5,
-      ),
-      shMat,
-    );
-    // Köprü ve yüksek yerlerde yan yüz (döşeme kalınlığı).
-    addMesh(
-      root,
-      ribbon(track, [{ d: sg * wd, dy: 0.03, mode: 'base' }, { d: sg * wd, dy: -1.3, mode: 'base' }], (i) => !!(F[i] & F_BRIDGE)),
-      sideMat,
-    );
-  }
-  // Viraj bordürleri (kırmızı-beyaz): yoldan hafif yükseltilmiş, yuvarlak profilli şerit.
-  const kerbMat = toon({ map: stripeTex('#e8463a', '#f4f4f5') });
-  const curvy = (i: number) => {
-    if (!plain(i)) return false;
-    for (let o = -6; o <= 6; o += 3) if (Math.abs(track.k[(i + o + track.n) % track.n]) > 0.02) return true;
-    return false;
-  };
-  for (const sg of [-1, 1]) {
-    addMesh(
-      root,
-      ribbon(
-        track,
-        [
-          { d: sg * (hw - 0.75), dy: 0.04, mode: 'road' },
-          { d: sg * (hw - 0.35), dy: 0.13, mode: 'road' },
-          { d: sg * (hw + 0.1), dy: 0.15, mode: 'road' },
-          { d: sg * (hw + 0.5), dy: 0.05, mode: 'base' },
-        ],
-        curvy,
-        4,
-        false,
-      ),
-      kerbMat,
-    );
-  }
-  // Boşluk ağızları: dik toprak yüzü.
-  {
-    const parts: THREE.BufferGeometry[] = [];
-    for (const gp of track.gaps) {
-      for (const [s, dir] of [[gp.s0 - track.ds, 1], [gp.s1 + track.ds, -1]] as const) {
-        const p = track.at(s);
+  for (const path of [track, ...track.branches.map((b) => b.path)]) {
+    const F = path.flags, open = path.openSide;
+    const hw = path.hw, wd = path.wallD;
+    const notGap = (i: number) => !(F[i] & F_GAP);
+    const plain = (i: number) => !(F[i] & (F_GAP | F_RAMP | F_BRIDGE));
+    put(path === track ? roadMat : branchRoadMat, ribbon(path, cols(-hw, hw, 'road', 0.03, path === track ? 4 : 2), plain, 7));
+    // Rampalar: sarı-koyu ok deseni, yan yüzler.
+    put(rampMat, ribbon(path, cols(-hw, hw, 'road', 0.03, 2), (i) => !!(F[i] & F_RAMP) && notGap(i), 5));
+    for (const sg of [-1, 1]) {
+      put(sideMat, ribbon(path, [{ d: sg * hw, dy: 0.03, mode: 'road' }, { d: sg * hw, dy: -0.3, mode: 'base' }], (i) => !!(F[i] & F_RAMP) && notGap(i)));
+    }
+    // Köprü: tahta kalaslar.
+    put(plankMat, ribbon(path, cols(-wd, wd, 'base', 0.03, 2), (i) => !!(F[i] & F_BRIDGE), 3));
+    // Kenar şeridi (shoulder) + dış etek: arazi uyumsuzluğunu gizler.
+    for (const sg of [-1, 1]) {
+      put(
+        shMat,
+        ribbon(
+          path,
+          [
+            { d: sg * hw, dy: 0.0, mode: 'base' },
+            { d: sg * wd, dy: 0.0, mode: 'base' },
+            { d: sg * (wd + 0.6), dy: -0.4, mode: 'base' },
+            { d: sg * (wd + 2.6), dy: -1.6, mode: 'base' },
+          ],
+          (i) => notGap(i) && !(F[i] & F_BRIDGE),
+          5,
+        ),
+      );
+      // Köprü ve yüksek yerlerde yan yüz (döşeme kalınlığı).
+      put(sideMat, ribbon(path, [{ d: sg * wd, dy: 0.03, mode: 'base' }, { d: sg * wd, dy: -1.3, mode: 'base' }], (i) => !!(F[i] & F_BRIDGE)));
+    }
+    // Viraj bordürleri (kırmızı-beyaz): yoldan hafif yükseltilmiş, yuvarlak profilli şerit. Kestirmede ve ağzında yok.
+    const curvy = (i: number) => {
+      if (path !== track || !plain(i)) return false;
+      for (let o = -6; o <= 6; o += 3) if (Math.abs(path.k[path.ix(i + o)]) > 0.02) return true;
+      return false;
+    };
+    for (const sg of [-1, 1]) {
+      put(
+        kerbMat,
+        ribbon(
+          path,
+          [
+            { d: sg * (hw - 0.75), dy: 0.04, mode: 'road' },
+            { d: sg * (hw - 0.35), dy: 0.13, mode: 'road' },
+            { d: sg * (hw + 0.1), dy: 0.15, mode: 'road' },
+            { d: sg * (hw + 0.5), dy: 0.05, mode: 'base' },
+          ],
+          (i) => curvy(i) && open[i] !== sg,
+          4,
+          false,
+        ),
+      );
+    }
+    // Boşluk ağızları: dik toprak yüzü.
+    for (const gp of path.gaps) {
+      for (const [s, dir] of [[gp.s0 - path.ds, 1], [gp.s1 + path.ds, -1]] as const) {
+        const p = path.at(s);
         const top = p.y, bot = p.base - 14;
         const g = new THREE.PlaneGeometry(wd * 2 + 1, top - bot);
         g.rotateY(-Math.atan2(p.tz, p.tx) + (dir > 0 ? -Math.PI / 2 : Math.PI / 2));
         g.translate(p.x, (top + bot) / 2 + 0.02, p.z);
-        parts.push(tint(g, env.roadDark));
+        mouths.push(tint(g, env.roadDark));
       }
     }
-    if (parts.length) root.add(new THREE.Mesh(merge(parts), toon({ vertexColors: true, side: THREE.DoubleSide })));
-  }
-
-  // ---------------------------------------------------- bariyer
-  const wallMat = toon({ color: env.wall, flat: true });
-  const fence = env.barrier === 'fence';
-  for (const sg of [-1, 1]) {
-    const d0 = sg * (wd + 0.05), d1 = sg * (wd + (fence ? 0.25 : 0.7));
-    const lo = fence ? 0.45 : 0.0, hi = fence ? 0.95 : 0.75;
-    addMesh(
-      root,
-      ribbon(
-        track,
-        [
-          { d: d0, dy: lo, mode: 'base' },
-          { d: d0, dy: hi, mode: 'base' },
-          { d: d1, dy: hi, mode: 'base' },
-          { d: d1, dy: lo - (fence ? 0 : 0.4), mode: 'base' },
-        ],
-        notGap,
-        3,
-        false,
-      ),
-      wallMat,
-    );
-  }
-  {
-    const posts: Placement[] = [];
+    // Bariyer: kestirme ağzında aradaki taraf açık.
+    for (const sg of [-1, 1]) {
+      const d0 = sg * (wd + 0.05), d1 = sg * (wd + (fence ? 0.25 : 0.7));
+      const lo = fence ? 0.45 : 0.0, hi = fence ? 0.95 : 0.75;
+      put(
+        wallMat,
+        ribbon(
+          path,
+          [
+            { d: d0, dy: lo, mode: 'base' },
+            { d: d0, dy: hi, mode: 'base' },
+            { d: d1, dy: hi, mode: 'base' },
+            { d: d1, dy: lo - (fence ? 0 : 0.4), mode: 'base' },
+          ],
+          (i) => notGap(i) && open[i] !== sg,
+          3,
+          false,
+        ),
+      );
+    }
     const step = fence ? 4 : 7;
-    for (let s = 0; s < track.L; s += step) {
-      if (track.isGap(s)) continue;
-      const p = track.at(s);
+    for (let s = 0; s < path.L; s += step) {
+      if (path.isGap(s)) continue;
+      const p = path.at(s);
+      const i = path.idx(s);
       for (const sg of [-1, 1]) {
+        if (open[i] === sg) continue;
         const d = sg * (wd + 0.15);
         posts.push({ x: p.x - p.tz * d, y: p.base + p.bank * d - 0.2, z: p.z + p.tx * d, s: 1, ry: -Math.atan2(p.tz, p.tx) });
       }
     }
+    for (const br of path.bridges) {
+      for (let s = br.s0 + 4; s < br.s1 - 2; s += 7) {
+        const p = path.at(s);
+        for (const sg of [-1, 1]) {
+          const d = sg * (wd - 0.8);
+          legs.push({ x: p.x - p.tz * d, y: p.base - 12, z: p.z + p.tx * d, s: 1 });
+        }
+      }
+    }
+    // Zemin bölgeleri: hız şeridi, çamur, buz (rampayı izler).
+    for (const z of path.zones) {
+      const inZone = (i: number) => {
+        const u = path.closed ? path.wrap(i * path.ds - z.s0) : i * path.ds - z.s0;
+        return u >= 0 && u <= z.len && notGap(i);
+      };
+      const w = z.d1 - z.d0;
+      put(zoneMats[z.kind], ribbon(path, cols(z.d0, z.d1, 'road', 0.07, Math.max(1, Math.round(w / 3))), inZone, z.kind === 'speed' ? 2.5 : w));
+    }
+  }
+  // Orta şerit çizgisi (şehir): kesik beyaz, ana pistte.
+  if (env.laneLine) {
+    const lm = toon({ map: dashTex(), transparent: true, color: env.laneLine });
+    lm.alphaTest = 0.5;
+    put(lm, ribbon(track, cols(-0.14, 0.14, 'road', 0.05, 1), (i) => !(track.flags[i] & (F_GAP | F_RAMP | F_BRIDGE)), 6));
+  }
+  for (const [m, list] of bucket) {
+    const g = mergeGeometries(list, false);
+    if (g) addMesh(root, g, m, !(m instanceof THREE.MeshBasicMaterial) && !m.transparent);
+  }
+  if (mouths.length) root.add(new THREE.Mesh(merge(mouths), toon({ vertexColors: true, side: THREE.DoubleSide })));
+  {
     const geo = fence
       ? tint(new THREE.BoxGeometry(0.28, 1.4, 0.28).translate(0, 0.6, 0), env.wallPost)
       : tint(new THREE.CylinderGeometry(0.5, 0.6, 1.1, 6).translate(0, 0.5, 0), env.wallPost);
     root.add(instanced(geo, posts));
   }
+  if (legs.length) root.add(instanced(tint(new THREE.CylinderGeometry(0.4, 0.5, 12, 6).translate(0, 6, 0), '#5a3c22'), legs));
+  // Kestirme ağzındaki ada ucu: sarı-siyah dikmeler (yolların ayrıldığı yeri okutur).
+  {
+    const tips: Placement[] = [];
+    for (const br of track.branches) {
+      const p = br.path, o = p.openSide;
+      for (let i = 1; i < p.n; i++) {
+        if (!o[i - 1] === !o[i]) continue;
+        const inner = o[i - 1] || o[i];
+        const s = i * p.ds;
+        for (const k of [0, 1.6, 3.2]) {
+          const q = p.at(s + (o[i] ? -k : k));
+          const d = inner * (p.wallD + 0.6);
+          tips.push({ x: q.x - q.tz * d, y: q.base + q.bank * d - 0.1, z: q.z + q.tx * d, s: 1 });
+        }
+      }
+    }
+    if (tips.length) {
+      const g = merge([
+        tint(new THREE.CylinderGeometry(0.32, 0.36, 0.45, 8).translate(0, 0.22, 0), '#1c1c20'),
+        tint(new THREE.CylinderGeometry(0.32, 0.32, 0.4, 8).translate(0, 0.65, 0), '#ffc933'),
+        tint(new THREE.CylinderGeometry(0.32, 0.32, 0.35, 8).translate(0, 1.02, 0), '#1c1c20'),
+        tint(new THREE.CylinderGeometry(0.32, 0.25, 0.3, 8).translate(0, 1.35, 0), '#ffc933'),
+      ]);
+      const m = instanced(g, tips);
+      m.castShadow = true;
+      root.add(m);
+    }
+  }
 
-  // ---------------------------------------------------- su ve köprü ayakları
+  // ---------------------------------------------------- su
   const waters: { c: (typeof track.channels)[number]; y: number }[] = [];
   {
     const wm = waterMaterial(env);
@@ -427,32 +566,10 @@ export function buildWorld(track: Track, q: Quality): World {
       waters.push({ c, y });
     }
   }
-  {
-    const legs: Placement[] = [];
-    for (const br of track.bridges) {
-      for (let s = br.s0 + 4; s < br.s1 - 2; s += 7) {
-        const p = track.at(s);
-        for (const sg of [-1, 1]) {
-          const d = sg * (wd - 0.8);
-          legs.push({ x: p.x - p.tz * d, y: p.base - 12, z: p.z + p.tx * d, s: 1 });
-        }
-      }
-    }
-    if (legs.length) root.add(instanced(tint(new THREE.CylinderGeometry(0.4, 0.5, 12, 6).translate(0, 6, 0), '#5a3c22'), legs));
-  }
-
-  // ---------------------------------------------------- hız şeritleri (parlak: bloom'da parlar)
-  {
-    const mat = new THREE.MeshBasicMaterial({ map: chevronTex('#0f6e8c', '#7ff3ff'), transparent: true, opacity: 0.95, color: new THREE.Color(1.5, 1.5, 1.5) });
-    for (const bo of track.boosts) {
-      const i0 = track.idx(bo.s0), i1 = track.idx(bo.s1);
-      const g = ribbon(track, [{ d: bo.d - 2, dy: 0.08, mode: 'road' }, { d: bo.d + 2, dy: 0.08, mode: 'road' }], (i) => (i0 <= i1 ? i >= i0 && i <= i1 : i >= i0 || i <= i1), 2.5);
-      addMesh(root, g, mat, false);
-    }
-  }
 
   // ---------------------------------------------------- başlangıç çizgisi ve kapı
   {
+    const hw = track.hw, wd = track.wallD;
     const p = track.at(0);
     const yaw = -Math.atan2(p.tz, p.tx);
     const line = new THREE.Mesh(new THREE.PlaneGeometry(2.4, hw * 2), toon({ map: checkerTex() }));

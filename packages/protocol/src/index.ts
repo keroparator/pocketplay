@@ -229,7 +229,10 @@ export interface GamePlayer {
 }
 
 export type BridgeToScreenGame =
-  | { pp: 'init'; players: GamePlayer[]; settings?: Settings }
+  /** audio: ana ekranda kullanıcı etkileşimi oldu, oyun sesi başlatabilir. */
+  | { pp: 'init'; players: GamePlayer[]; settings?: Settings; audio?: boolean }
+  /** Ana ekranda ilk kullanıcı etkileşimi (tarayıcı ancak bundan sonra ses çalar). */
+  | { pp: 'audio' }
   /** Platform ayarları değişti. */
   | { pp: 'settings'; settings: Settings }
   | { pp: 'players'; players: GamePlayer[] }
@@ -242,4 +245,6 @@ export type BridgeFromScreenGame =
   | { pp: 'ready' }
   | { pp: 'setpad'; to: string; cfg: PadConfig }
   | { pp: 'buzz'; to: string; p: number | number[] }
-  | { pp: 'end'; results?: unknown };
+  | { pp: 'end'; results?: unknown }
+  /** Oyun çerçevesinde kullanıcı etkileşimi oldu (platform da sesini açar, göstergeyi kaldırır). */
+  | { pp: 'gesture' };

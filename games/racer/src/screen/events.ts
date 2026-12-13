@@ -41,6 +41,8 @@ export interface RaceEvents {
   podium: { title: string; entries: PodiumEntry[] };
   /** Oyun içi kısa anlar (ses için kanca; ekranda zaten görünüyorlar). */
   item: { id: string; kind: ItemKind; action: 'got' | 'use' };
+  /** Roket bir araca ulaştı: isabet ya da kalkan durdurdu. Paket 7 ses. */
+  rocket: { id: string; action: 'hit' | 'block' };
 }
 
 export type RaceEventName = keyof RaceEvents;

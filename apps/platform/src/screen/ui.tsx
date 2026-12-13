@@ -76,3 +76,18 @@ export function NetBar() {
     </div>
   );
 }
+
+/** Ses açık ama tarayıcı henüz izin vermedi: köşede küçük, sessiz gösterge. İlk tıklama/tuşta kaybolur. */
+export function SoundHint() {
+  const h = useHost();
+  if (!h.settings.sound || h.audioUnlocked) return null;
+  return (
+    <div class="sound-hint" role="status">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
+        <path d="M16.5 9.5l5 5m0-5l-5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none" />
+      </svg>
+      Sesi açmak için tıkla
+    </div>
+  );
+}

@@ -3,13 +3,15 @@ import './screen.css';
 import { render } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import type { NavKey } from '@pocketplay/protocol';
-import { connected, host, nav, startHost } from './screen/host-state';
+import { onFirstGesture } from '@pocketplay/sdk/audio';
+import { audioGesture, connected, host, nav, startHost } from './screen/host-state';
 import { useHost } from './screen/hooks';
 import { Lobby } from './screen/Lobby';
 import { Menu } from './screen/Menu';
 import { SettingsView } from './screen/SettingsView';
 import { TestView } from './screen/TestView';
-import { NetBar, Toast } from './screen/ui';
+import { NetBar, SoundHint, Toast } from './screen/ui';
+import { startSound } from './screen/sound';
 
 /** Oyun iframe'i tam ekran; GameFrame'in hazırladığı öğeyi yerleştirir. */
 function GameLayer() {
@@ -53,6 +55,7 @@ function App() {
       {h.phase === 'game' && <GameLayer />}
       {h.phase === 'game' && h.paused && <PauseOverlay />}
       <NetBar />
+      <SoundHint />
       <Toast />
     </>
   );
@@ -84,5 +87,10 @@ window.addEventListener('keydown', (e) => {
   if (k && host.phase !== 'lobby') nav(k);
 });
 
+// Tarayıcı ilk etkileşime kadar ses çalmaz; oda tıklamasız açıldığı için ana ekranda bir kez
+// tıklamak/tuşa basmak yeter (oyun çerçevesine düşen tıklamayı SDK bildirir).
+onFirstGesture(audioGesture);
+
 startHost();
+startSound();
 render(<App />, document.getElementById('app')!);

@@ -20,6 +20,7 @@ import {
   type GraphicsQuality,
   type Settings,
 } from '@pocketplay/protocol';
+import { onFirstGesture } from './audio';
 
 export type { GamePlayer, GraphicsQuality, PadConfig, PadFace, PadIcon, PadKey, PadState, Settings };
 export { DEFAULT_SETTINGS, PAD_KEYS, PAD_NONE };
@@ -61,6 +62,14 @@ export interface ScreenGame {
    * değişebilir). Yalnız gerçek değişiklikte çağrılır. Titreşim ayarını platform zaten uygular.
    */
   onSettings(fn: (s: Readonly<Settings>, prev: Readonly<Settings>) => void): void;
+  /**
+   * Ses başlatılabilir mi. Tarayıcı ana ekranda ilk kullanıcı etkileşimine (tıklama/tuş) kadar
+   * ses çalmaz; platformda etkileşim ana ekranda bir kez olur, platform oyuna bildirir. Doğrudan
+   * açılışta oyun sayfasındaki ilk tıklama/tuş. Ses ayarı ayrıca `settings().sound`.
+   */
+  audioUnlocked(): boolean;
+  /** Ses başlatılabilir olunca bir kez çağrılır (zaten öyleyse hemen, mikro görevde). */
+  onAudioUnlock(fn: () => void): void;
   /** Oyunu bitirir, platform menüye döner. */
   end(results?: unknown): void;
   /**
@@ -113,6 +122,18 @@ export function connectScreen(): ScreenGame {
     settings = next;
     for (const f of settingsFns) f(next, prev);
   };
+  let audioOk = false;
+  const audioFns: (() => void)[] = [];
+  const unlockAudio = () => {
+    if (audioOk) return;
+    audioOk = true;
+    for (const f of audioFns.splice(0)) f();
+  };
+  // Oyun çerçevesindeki ilk etkileşim (platformda üst sayfaya da haber verilir: o da sesini açar).
+  onFirstGesture(() => {
+    post({ pp: 'gesture' });
+    unlockAudio();
+  });
   const pads = new Map<string, PadSlot>();
   const sentCfg = new Map<string, string>();
   const post = (m: BridgeFromScreenGame) => {
@@ -162,6 +183,7 @@ export function connectScreen(): ScreenGame {
     if (!m || typeof m !== 'object' || !('pp' in m)) return;
     if (m.pp === 'init') {
       if (m.settings) setSettings(m.settings);
+      if (m.audio) unlockAudio();
       startFns.forEach((f) => f(m.players));
     } else if (m.pp === 'settings') setSettings(m.settings);
     else if (m.pp === 'players') {
@@ -170,6 +192,7 @@ export function connectScreen(): ScreenGame {
       playersFns.forEach((f) => f(m.players));
     } else if (m.pp === 'pad') feed(m.pid, m.s | 0, Array.isArray(m.n) ? m.n : null, m.e | 0);
     else if (m.pp === 'pause') pauseFns.forEach((f) => f(!!m.on));
+    else if (m.pp === 'audio') unlockAudio();
   });
 
   if (!standalone) queueMicrotask(() => post({ pp: 'ready' }));
@@ -204,6 +227,11 @@ export function connectScreen(): ScreenGame {
     onPause: (f) => pauseFns.push(f),
     settings: () => settings,
     onSettings: (f) => settingsFns.push(f),
+    audioUnlocked: () => audioOk,
+    onAudioUnlock(f) {
+      if (audioOk) queueMicrotask(f);
+      else audioFns.push(f);
+    },
     end: (results) => post({ pp: 'end', results }),
     bindKeyboard(pid) {
       if (!standalone) return;

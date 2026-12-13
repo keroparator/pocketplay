@@ -809,3 +809,29 @@ ul {
   border-radius: var(--r-pill);
   background: var(--warn);
 }
+
+/* Ses izni bekleniyor (tarayıcı ilk etkileşime kadar ses çalmaz). Köşede, sessiz; tıklama her yerde geçerli.
+   Lobi/menüde sağ alt boş; oyunda sağ altta mini harita olduğu için sol alt. */
+.sound-hint {
+  position: fixed;
+  right: var(--s4);
+  bottom: var(--s4);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) var(--s4) var(--s1) var(--s3);
+  background: var(--raised);
+  color: var(--muted);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-md);
+  cursor: pointer;
+}
+body[data-phase='game'] .sound-hint {
+  right: auto;
+  left: var(--s4);
+}
+.sound-hint svg {
+  width: 1.2em;
+  height: 1.2em;
+}

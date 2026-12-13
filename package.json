@@ -12,9 +12,11 @@
     "dev": "node scripts/dev.mjs",
     "build": "npm run build -w games/racer && npm run build -w apps/platform",
     "deploy": "npm run build && npm run deploy -w services/signal",
-    "typecheck": "tsc -p tsconfig.json && tsc -p services/signal/tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p services/signal/tsconfig.json",
+    "e2e": "node scripts/e2e/run.mjs"
   },
   "devDependencies": {
+    "playwright-core": "1.64.0",
     "typescript": "^5.9.3"
   },
   "allowScripts": {

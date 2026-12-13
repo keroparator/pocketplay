@@ -1,0 +1,41 @@
+// Uçtan uca testler (headless). Kullanım:
+//   npm run e2e                          derle + hepsi (kumanda, platform, 4 ve 8 araçlık yarış)
+//   npm run e2e -- --only platform       yalnız seçilenler: pad, platform, race (klavye + yarış; virgülle)
+//   npm run e2e -- --cars 4,8 --tracks forest,desert   yarış testinin araç sayıları ve pistleri
+//   npm run e2e -- --no-build            derlemeden (dist hazırsa)
+// Ekran görüntüleri: /tmp/claude-1000/pp-e2e (PP_E2E_SHOTS ile değişir). Port: 8790 (PP_E2E_PORT).
+import { build, failed, launch, log, SHOTS, startServer } from './lib.mjs';
+import { runPad } from './pad.mjs';
+import { runPlatform } from './platform.mjs';
+import { runKeyboard, runRace } from './race.mjs';
+
+const args = process.argv.slice(2);
+const opt = (name, def) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : def;
+};
+const only = new Set(opt('only', 'pad,platform,race').split(','));
+const cars = opt('cars', '4,8').split(',').map(Number);
+const tracks = opt('tracks', 'forest').split(',');
+
+if (!args.includes('--no-build')) build();
+const server = await startServer();
+const browser = await launch();
+let crashed = null;
+try {
+  if (only.has('pad')) await runPad(browser, server.base);
+  if (only.has('platform')) await runPlatform(browser, server.base);
+  if (only.has('race')) {
+    await runKeyboard(browser, server.base);
+    for (const t of tracks) for (const n of cars) await runRace(browser, server.base, { cars: n, track: t });
+  }
+} catch (e) {
+  crashed = e;
+  console.error(`\n✗ Test durdu: ${e.stack ?? e}`);
+} finally {
+  await browser.close();
+  server.stop();
+}
+const n = failed() + (crashed ? 1 : 0);
+log(`\n${n ? `✗ ${n} hata` : '✓ hepsi geçti'} · ekran görüntüleri: ${SHOTS}`);
+process.exit(n ? 1 : 0);

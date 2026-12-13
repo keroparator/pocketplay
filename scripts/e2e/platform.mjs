@@ -101,7 +101,13 @@ export async function runPlatform(browser, base, { phones: count = 3 } = {}) {
   await press(admin, g, 'a');
   await waitFor(() => racer(() => window.__racer.phase !== 'select'), 'yarış başladı');
   check(true, 'A → yarış başladı');
-  await waitFor(() => racer(() => window.__racer.phase === 'race'), 'yarış fazı', 30_000, 200);
+  if (await racer(() => window.__racer.phase === 'intro')) {
+    await sleep(700); // BAŞLA basışı turu hemen atlatmasın diye ilk 0,4 sn korumalı
+    await press(admin, g, 'a');
+    await waitFor(() => racer(() => window.__racer.phase !== 'intro'), 'yönetici A → açılış turu atlandı', 10_000, 100);
+    check(true, 'yönetici A → açılış turu atlandı');
+  }
+  await waitFor(() => racer(() => window.__racer.phase === 'race'), 'yarış fazı', 45_000, 200);
   check(true, 'geri sayım bitti, yarış');
 
   // ---------------------------------------------------------------- yarış girdisi

@@ -140,7 +140,8 @@ export interface RoomInfo {
 export interface HostHandlers {
   /** Oda hazır. resumed=true ise kopma sonrası aynı odaya dönüldü. */
   room(code: string, key: string, resumed: boolean): void;
-  join(pid: string, name: string): void;
+  /** color: kumandanın kayıtlı renk tercihi (yoksa undefined). */
+  join(pid: string, name: string, color?: string): void;
   leave(pid: string): void;
   msg(pid: string, m: CtrlMsg): void;
   link(pid: string, k: LinkKind): void;
@@ -231,10 +232,10 @@ export class HostNet {
       this.h.room(m.code, m.key, !!m.resumed);
       if (m.resumed) {
         // Sunucunun bildiği kumandalarla eşitle: kopukken gidenler ayrılır, gelenler katılır.
-        const live = new Map<string, string>((m.pids ?? []).map((x: any) => [x.pid, x.name]));
+        const live = new Map<string, { name: string; color?: string }>((m.pids ?? []).map((x: any) => [x.pid, x]));
         for (const pid of [...this.links.keys()]) if (!live.has(pid)) this.drop(pid);
-        for (const [pid, name] of live) {
-          if (!this.links.has(pid)) this.add(pid, name);
+        for (const [pid, { name, color }] of live) {
+          if (!this.links.has(pid)) this.add(pid, name, color);
           else if (this.links.get(pid)!.kind !== 'p2p') this.relink(pid);
         }
       }
@@ -243,7 +244,7 @@ export class HostNet {
       this.dead = true;
       this.h.lost();
     } else if (m.ev === 'join') {
-      this.add(m.pid, m.name);
+      this.add(m.pid, m.name, typeof m.color === 'string' ? m.color : undefined);
     } else if (m.ev === 'leave') {
       this.drop(m.pid);
     } else if (m.from) {
@@ -264,10 +265,10 @@ export class HostNet {
     this.links.set(pid, link);
   }
 
-  private add(pid: string, name: string) {
+  private add(pid: string, name: string, color?: string) {
     this.newLink(pid);
     this.names.set(pid, name);
-    this.h.join(pid, name);
+    this.h.join(pid, name, color);
   }
 
   private drop(pid: string) {
@@ -389,6 +390,8 @@ export class ControllerNet {
     private pid: string,
     private name: string,
     private h: ControllerHandlers,
+    /** Kayıtlı renk tercihi (#rrggbb); her (yeniden) bağlanmada sunucu üzerinden host'a gider. */
+    public color = '',
   ) {
     this.connect();
     this.kaTimer = setInterval(() => {
@@ -410,6 +413,7 @@ export class ControllerNet {
     this.retryTimer = null;
     this.setStatus(this.retries ? 'reconnecting' : 'connecting');
     const q = new URLSearchParams({ pid: this.pid, name: this.name });
+    if (this.color) q.set('color', this.color);
     const ws = new WebSocket(wsUrl(`/ws/c/${this.code}?${q}`));
     this.ws = ws;
     ws.onopen = () => {

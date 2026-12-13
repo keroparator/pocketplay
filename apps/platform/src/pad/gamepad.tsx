@@ -291,6 +291,22 @@ export interface PadScreenProps {
   onPad: (bits: number, down: number) => void;
   onSys: (a: SysAction) => void;
   onPlayers?: () => void;
+  /** Verilirse kendi adı/rengi dokunulabilir (menüde renk değiştirme). */
+  onMe?: () => void;
+}
+
+function MeLabel({ me }: { me: PlayerInfo }) {
+  return (
+    <>
+      <Avatar p={me} size="sm" />
+      <span class="me-name">{me.name}</span>
+      {me.admin && (
+        <span class="crown" title="Yönetici">
+          <IconCrown />
+        </span>
+      )}
+    </>
+  );
 }
 
 /** Menü ve oyun fazında telefonun tamamı: üst şerit + kumanda + duraklatma paneli. */
@@ -300,15 +316,15 @@ export function PadScreen(p: PadScreenProps) {
   return (
     <div class="gp" style={{ '--me': p.me.color }}>
       <header class="gp-top">
-        <span class="me">
-          <Avatar p={p.me} size="sm" />
-          <span class="me-name">{p.me.name}</span>
-          {admin && (
-            <span class="crown" title="Yönetici">
-              <IconCrown />
-            </span>
-          )}
-        </span>
+        {p.onMe ? (
+          <button type="button" class="me me-btn" onClick={p.onMe} aria-label="Rengini değiştir">
+            <MeLabel me={p.me} />
+          </button>
+        ) : (
+          <span class="me">
+            <MeLabel me={p.me} />
+          </span>
+        )}
         <span class="gp-mid">
           {p.sys !== 'none' && (
             <button

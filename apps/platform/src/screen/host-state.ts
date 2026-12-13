@@ -1,11 +1,13 @@
 // Ana ekranın durumu ve ağ mantığı. Arayüzden bağımsız; bileşenler hooks.ts ile abone olur.
 // Akış: lobi → herkes hazır → menü → oyun (iframe) ya da bağlantı testi.
+// Ana ekran otoriterdir: oyuncu rengi (her renk tek kişide) burada çözülür.
 import QRCode from 'qrcode';
 import { HostNet, type RoomInfo } from '@pocketplay/net';
 import {
   MAX_PLAYERS,
   PLAYER_COLORS,
   nameKey,
+  pickColor,
   type CtrlMsg,
   type DeviceInfo,
   type GameEntry,
@@ -123,10 +125,8 @@ function assignAdmin() {
   for (const p of host.players.values()) p.admin = p === first;
 }
 
-function freeColor(): string {
-  const used = new Set([...host.players.values()].map((p) => p.color));
-  return PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[host.players.size % PLAYER_COLORS.length];
-}
+/** Odadaki (kopup geri dönmesi beklenenler dahil) renkler; `except` hariç. */
+const usedColors = (except?: string) => [...host.players.values()].filter((p) => p.id !== except).map((p) => p.color);
 
 export function toast(text: string) {
   host.toast = { id: ++toastId, text };
@@ -288,7 +288,7 @@ export function startHost() {
 
 // ------------------------------------------------------------------ oyuncular
 
-function onJoin(pid: string, name: string) {
+function onJoin(pid: string, name: string, pref?: string) {
   const t = leaveTimers.get(pid);
   if (t) clearTimeout(t);
   leaveTimers.delete(pid);
@@ -309,7 +309,8 @@ function onJoin(pid: string, name: string) {
     host.players.set(pid, {
       id: pid,
       name,
-      color: ghost?.color ?? freeColor(),
+      // Kayıtlı renk boşsa o, alınmışsa ona en yakın boş renk.
+      color: pickColor(usedColors(), pref ?? ghost?.color) ?? PLAYER_COLORS[0],
       ready: false,
       admin: false,
       connected: true,
@@ -380,6 +381,19 @@ function onCtrl(pid: string, m: CtrlMsg) {
         checkStart();
         changed();
       }
+      break;
+    case 'color':
+      // Oyun sırasında renk değişmez (oyun rengi açılışta aldı); lobide ve menüde serbest.
+      if (host.phase === 'game' || typeof m.c !== 'string' || !PLAYER_COLORS.includes(m.c) || m.c === p.color) break;
+      if (usedColors(pid).includes(m.c)) {
+        // Aynı anda iki kişi istediyse ilk gelen aldı; diğeri eski renginde kalır.
+        net.send(pid, { t: 'notice', text: 'Bu renk alınmış' });
+        sendState(pid);
+        break;
+      }
+      p.color = m.c;
+      host.frame?.players(gamePlayers());
+      changed();
       break;
     case 'nav':
       if (p.admin) nav(m.k);

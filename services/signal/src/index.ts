@@ -1,7 +1,7 @@
 // Eşleştirme + aktarım sunucusu. Her oda bir Durable Object.
 // - Host (yeni oda):   /ws/host                → 4 haneli PIN + gizli anahtar alır.
 // - Host (geri dönüş): /ws/host?code=1234&key=… → aynı odaya yeniden bağlanır.
-// - Kumanda:           /ws/c/1234?pid=..&name=..
+// - Kumanda:           /ws/c/1234?pid=..&name=..&color=%23rrggbb  (color: kayıtlı renk tercihi, isteğe bağlı)
 // - Kontrol:           /api/room/1234?name=..&pid=..  → { ok, nameTaken }
 // Mesajlar: WebRTC sinyali (sig) ve P2P yokken oyun/platform mesajları (m) aynen iletilir.
 // Host koparsa oda HOST_GRACE_MS boyunca açık kalır; kumandalar bağlı bekler.
@@ -86,8 +86,12 @@ interface Attachment {
   role: 'host' | 'c';
   pid?: string;
   name?: string;
+  /** Kumandanın kayıtlı renk tercihi (host en yakın boş rengi verir). */
+  color?: string;
   replaced?: boolean;
 }
+
+const HEX = /^#[0-9a-f]{6}$/i;
 
 const clean = (s: string | null, max: number) =>
   (s ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max);
@@ -171,7 +175,7 @@ export class Room extends DurableObject<Env> {
         await this.ctx.storage.deleteAlarm();
         this.ctx.acceptWebSocket(server, ['host']);
         server.serializeAttachment({ role: 'host' } satisfies Attachment);
-        const pids = this.live().map(({ a }) => ({ pid: a.pid!, name: a.name ?? 'Oyuncu' }));
+        const pids = this.live().map(({ a }) => ({ pid: a.pid!, name: a.name ?? 'Oyuncu', color: a.color }));
         server.send(JSON.stringify({ ev: 'room', code, key, resumed: true, pids }));
         for (const { ws } of this.live()) this.trySend(ws, '{"ev":"hostback"}');
         return new Response(null, { status: 101, webSocket: client });
@@ -192,6 +196,8 @@ export class Room extends DurableObject<Env> {
 
     const pid = clean(url.searchParams.get('pid'), 40);
     const name = clean(url.searchParams.get('name'), 16) || 'Oyuncu';
+    const pc = url.searchParams.get('color') ?? '';
+    const color = HEX.test(pc) ? pc.toLowerCase() : undefined;
     if (!key || !pid) return this.reject(server, client, 'noroom', 4004);
     if (this.nameTaken(name, pid)) return this.reject(server, client, 'nametaken', 4009);
 
@@ -206,9 +212,9 @@ export class Room extends DurableObject<Env> {
         /* zaten kapalı */
       }
     }
-    server.serializeAttachment({ role: 'c', pid, name } satisfies Attachment);
+    server.serializeAttachment({ role: 'c', pid, name, color } satisfies Attachment);
     const host = this.host();
-    if (host) this.trySend(host, JSON.stringify({ ev: 'join', pid, name }));
+    if (host) this.trySend(host, JSON.stringify({ ev: 'join', pid, name, color }));
     else server.send('{"ev":"hostaway"}');
     return new Response(null, { status: 101, webSocket: client });
   }

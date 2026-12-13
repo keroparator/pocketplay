@@ -9,6 +9,29 @@ export const PLAYER_COLORS = [
   '#f25c78', '#5b8cff', '#ff9ecd', '#9be15d',
 ];
 
+/** Renk uzaklığı ("redmean" yaklaşımı: düz RGB'den göze daha yakın, ucuz). */
+function colorDist(a: string, b: string): number {
+  const p = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  const r = (p(a, 0) + p(b, 0)) / 2;
+  const dr = p(a, 0) - p(b, 0);
+  const dg = p(a, 1) - p(b, 1);
+  const db = p(a, 2) - p(b, 2);
+  return Math.sqrt((2 + r / 256) * dr * dr + 4 * dg * dg + (2 + (255 - r) / 256) * db * db);
+}
+
+/**
+ * Boştaki renklerden `pref`e en yakını (pref boşsa kendisi). pref palet dışıysa/verilmediyse
+ * palet sırasındaki ilk boş renk. Hepsi doluysa undefined.
+ */
+export function pickColor(used: Iterable<string>, pref?: string | null): string | undefined {
+  const taken = new Set(used);
+  const free = PLAYER_COLORS.filter((c) => !taken.has(c));
+  if (!free.length) return undefined;
+  if (!pref || !PLAYER_COLORS.includes(pref)) return free[0];
+  // Eşit uzaklıkta palet sırası (filter sırayı korur, sort kararlı).
+  return [...free].sort((x, y) => colorDist(pref, x) - colorDist(pref, y))[0];
+}
+
 export type Phase = 'lobby' | 'menu' | 'game' | 'test';
 
 /** Oda kodu: 4 haneli rakam (PIN). */
@@ -109,6 +132,8 @@ export type HostMsg =
 /** Kumanda → host */
 export type CtrlMsg =
   | { t: 'ready'; v: boolean }
+  /** Lobide/menüde renk isteği (PLAYER_COLORS'tan). Alınmışsa host reddeder, eski renk kalır. */
+  | { t: 'color'; c: string }
   | { t: 'nav'; k: NavKey }
   /**
    * Pad durumu (hızlı kanal, kayıp olabilir): s = basılı tuşlar (PAD_KEYS bitleri),

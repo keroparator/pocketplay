@@ -4,11 +4,16 @@ import * as THREE from 'three';
 import type { ItemKind } from '../protocol';
 import { F_BOOST, F_GAP, F_RAMP, type Track } from './track';
 import { angDiff, clamp } from './util';
+import {
+  BOOST_ACCEL, BOOST_MUL, BOOST_TIME, DRAFT_DECAY, DRAFT_LAT, DRAFT_MAX, DRAFT_MIN, DRAFT_MIN_SPEED, DRAFT_TIME,
+  DRIFT_CHARGE, DRIFT_DECEL, DRIFT_GRIP, DRIFT_KEEP_SPEED, DRIFT_MIN_SPEED, DRIFT_SLIP_LOSS, DRIFT_STEER_IN, DRIFT_TURN,
+} from './tuning';
 
 export const STEP = 1 / 120;
 export const LAPS = 3;
 export const MAX_SPEED = 27;
-export const TURBO_SPEED = 37;
+/** Boost sırasında hedef hız (tek boost, kaynaktan bağımsız). */
+export const BOOST_SPEED = MAX_SPEED * BOOST_MUL;
 export const ACCEL = 13;
 export const BRAKE = 30;
 export const REVERSE = 8;
@@ -17,7 +22,6 @@ export const TURN = 2.15;
 export const CAR_R = 1.2;
 export const STUN_TIME = 1.2;
 export const SHIELD_TIME = 3;
-export const TURBO_TIME = 2;
 export const RESPAWN_TIME = 1.5;
 
 export interface Car {
@@ -46,7 +50,17 @@ export interface Car {
   inAt: number;
   item: ItemKind | null;
   shield: number;
+  /** Boost kalan süresi (tek boost; turbo eşyası dahil bütün kaynaklar `giveBoost` ile verir). */
   turbo: number;
+  /** Her yeni boostta artar (efekt tek yerde, kaynaktan bağımsız). */
+  boostSeq: number;
+  /** Drift sürüyor mu ve ne kadardır. */
+  drift: boolean;
+  driftT: number;
+  /** Rüzgâr tüneli dolumu (sn). */
+  draftT: number;
+  /** Hız şeridi üstünde mi (girişte bir kez boost). */
+  onPad: boolean;
   /** Etkin eşyanın toplam süresi (activeT oranı için). */
   activeMax: number;
   stun: number;
@@ -81,7 +95,8 @@ export function createCar(p: { id: string; name: string; color: string }, bot: b
     s: 0, d: 0, psi: 0, beta: 0, v: 0, y: 0, vy: 0, air: false, airT: 0,
     dist: 0, finished: null, place: 1, steer: 0,
     inS: 0, inB: false, inAt: 0,
-    item: null, shield: 0, turbo: 0, activeMax: 1, stun: 0, spin: 0,
+    item: null, shield: 0, turbo: 0, boostSeq: 0, drift: false, driftT: 0, draftT: 0, onPad: false,
+    activeMax: 1, stun: 0, spin: 0,
     respawn: 0, respawnS: 0, respawnDist: null, falling: false, ghost: 0, offT: 0,
     pos: new THREE.Vector3(), prevPos: new THREE.Vector3(), quat: new THREE.Quaternion(), prevQuat: new THREE.Quaternion(),
     up: new THREE.Vector3(0, 1, 0), pitch: 0,
@@ -92,8 +107,40 @@ export function createCar(p: { id: string; name: string; color: string }, bot: b
 export type PhysEvent =
   | { type: 'land'; car: Car; impact: number }
   | { type: 'fall'; car: Car }
-  | { type: 'boost'; car: Car }
   | { type: 'scrape'; car: Car };
+
+export type BoostSource = 'drift' | 'draft' | 'pad' | 'turbo' | 'catchup';
+
+/** Test sayaçları (`__racer.mech`); her yarış başında sıfırlanır. */
+export const mech = {
+  boosts: { drift: 0, draft: 0, pad: 0, turbo: 0, catchup: 0 } as Record<BoostSource, number>,
+  /** Botların aldığı boostlar (kaynağa göre). */
+  botBoosts: { drift: 0, draft: 0, pad: 0, turbo: 0, catchup: 0 } as Record<BoostSource, number>,
+  /** Başlayan driftler (bot/insan). */
+  drifts: 0,
+  botDrifts: 0,
+  /** Eşya dağılımı: bant → tür → adet. */
+  items: [0, 1, 2, 3].map(() => ({ rocket: 0, shield: 0, turbo: 0 })) as Record<ItemKind, number>[],
+  /** İlk 20 sn'de verilen eşya ve roket sayısı. */
+  earlyItems: 0,
+  earlyRockets: 0,
+};
+
+export function resetMech() {
+  for (const k of Object.keys(mech.boosts) as BoostSource[]) mech.boosts[k] = mech.botBoosts[k] = 0;
+  mech.drifts = mech.botDrifts = mech.earlyItems = mech.earlyRockets = 0;
+  for (const b of mech.items) b.rocket = b.shield = b.turbo = 0;
+}
+
+/** Tek boost: her kaynak aynı güç ve süre. Sürerken yenisi gelirse süre baştan başlar, üst üste binmez. */
+export function giveBoost(c: Car, src: BoostSource) {
+  c.turbo = BOOST_TIME;
+  c.activeMax = BOOST_TIME;
+  c.boostSeq++;
+  c.draftT = 0;
+  mech.boosts[src]++;
+  if (c.bot) mech.botBoosts[src]++;
+}
 
 /** İki s arasındaki en kısa işaretli fark (b - a). */
 export function sDelta(track: Track, a: number, b: number) {
@@ -118,6 +165,9 @@ export function placeCar(track: Track, c: Car, s: number, d: number, v: number) 
   c.falling = false;
   c.stun = 0;
   c.spin = 0;
+  c.drift = false;
+  c.driftT = 0;
+  c.draftT = 0;
   syncPose(track, c, true);
 }
 
@@ -165,6 +215,8 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
   c.ghost = Math.max(0, c.ghost - dt);
   c.scrape = Math.max(0, c.scrape - dt);
   if (c.respawn > 0) {
+    c.drift = false;
+    c.driftT = 0;
     c.respawn -= dt;
     if (c.falling) {
       c.vy -= GRAVITY * dt;
@@ -173,7 +225,11 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
     }
     if (c.respawn <= 0) {
       placeCar(track, c, c.respawnS, 0, 14);
-      if (c.respawnDist != null) c.dist = c.respawnDist;
+      // respawnDist yalnız gruba geri getirmede (main.ts catchUpCheck) dolu: geri dönen otomatik boost alır.
+      if (c.respawnDist != null) {
+        c.dist = c.respawnDist;
+        giveBoost(c, 'catchup');
+      }
       c.respawnDist = null;
       c.ghost = 1.5;
       c.respawn = 0;
@@ -184,11 +240,10 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
   c.turbo = Math.max(0, c.turbo - dt);
   const p = track.at(c.s);
   const k = p.k, flags = p.flags;
-  if (flags & F_BOOST && !c.air && c.turbo < 0.9) {
-    c.turbo = Math.max(c.turbo, 1);
-    c.activeMax = 1;
-    o.emit({ type: 'boost', car: c });
-  }
+  // Hız şeridi: girişte bir kez standart boost.
+  const onPad = (flags & F_BOOST) !== 0 && !c.air;
+  if (onPad && !c.onPad) giveBoost(c, 'pad');
+  c.onPad = onPad;
 
   let steerIn = 0, brake = false;
   if (c.stun > 0) {
@@ -203,19 +258,41 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
   const rate = steerIn === 0 ? 9 : 6.5;
   c.steer += clamp(steerIn - c.steer, -rate * dt, rate * dt);
 
+  // Drift: fren + yön, yeterince hızlıyken. Bırakınca (DRIFT_CHARGE'dan uzun sürdüyse) standart boost.
+  // Havalanma, sersemleme ve yarış dışı drifti boostsuz bitirir.
+  const wantDrift = brake && Math.abs(steerIn) > DRIFT_STEER_IN && !c.air;
+  if (c.drift) {
+    if (c.air || c.stun > 0 || !o.racing) {
+      c.drift = false;
+      c.driftT = 0;
+    } else if (!wantDrift || c.v < DRIFT_KEEP_SPEED) {
+      if (c.driftT >= DRIFT_CHARGE) giveBoost(c, 'drift');
+      c.drift = false;
+      c.driftT = 0;
+    } else c.driftT += dt;
+  } else if (wantDrift && c.v > DRIFT_MIN_SPEED) {
+    c.drift = true;
+    c.driftT = 0;
+    mech.drifts++;
+    if (c.bot) mech.botDrifts++;
+  }
+
   // Hız hedefi.
   let vmax = MAX_SPEED * c.skill;
-  if (c.turbo > 0) vmax = TURBO_SPEED;
+  if (c.turbo > 0) vmax = BOOST_SPEED;
   if (Math.abs(c.d) > track.hw + 0.3) vmax *= 0.82;
   if (c.finished != null) vmax = 16;
   if (!o.racing) vmax = 0;
 
   if (!c.air) {
-    if (brake) {
+    if (c.drift) {
+      // Driftte tam fren yok, hafif yavaşlama.
+      if (c.v > 0) c.v = Math.max(0, c.v - DRIFT_DECEL * dt);
+    } else if (brake) {
       if (c.v > 0.5) c.v -= BRAKE * dt;
       else c.v = Math.max(-REVERSE, c.v - 12 * dt);
     } else if (c.v < vmax) {
-      const a = c.turbo > 0 ? ACCEL * 2.2 : ACCEL * (1 - 0.55 * clamp(c.v / vmax, 0, 1));
+      const a = c.turbo > 0 ? BOOST_ACCEL : ACCEL * (1 - 0.55 * clamp(c.v / vmax, 0, 1));
       c.v = Math.min(vmax, c.v + a * dt);
     } else c.v = Math.max(vmax, c.v - 14 * dt);
     // Yokuşta hafif yavaşlama, inişte hızlanma.
@@ -229,10 +306,10 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
   if (c.air) {
     omega *= 0.4;
     grip = 0;
-  } else if (brake && Math.abs(c.steer) > 0.3 && c.v > 14) {
+  } else if (c.drift) {
     // Fren + direksiyon = drift: daha keskin döner, arka kayar.
-    omega *= 1.45;
-    grip = 2.6;
+    omega *= DRIFT_TURN;
+    grip = DRIFT_GRIP;
   }
   if (c.stun > 0) omega = 0;
   c.psi += omega * dt;
@@ -240,7 +317,7 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
   if (grip > 0) {
     c.beta += angDiff(c.beta, c.psi) * (1 - Math.exp(-grip * dt));
     const slip = Math.abs(angDiff(c.beta, c.psi));
-    c.v -= Math.sign(c.v) * slip * Math.abs(c.v) * 0.7 * dt;
+    c.v -= Math.sign(c.v) * slip * Math.abs(c.v) * (c.drift ? DRIFT_SLIP_LOSS : 0.7) * dt;
   }
 
   // Hareket (pist koordinatında).
@@ -318,6 +395,30 @@ export function stepCar(track: Track, c: Car, dt: number, o: StepOpts) {
     o.emit({ type: 'fall', car: c });
   }
   syncPose(track, c);
+}
+
+/** Rüzgâr tüneli: rakibin DRAFT_MIN–DRAFT_MAX m arkasında, yanal DRAFT_LAT'tan yakın DRAFT_TIME kalan araç standart boost alır.
+ *  Boost sürerken dolmaz (zincirleme boostu önler). */
+export function stepDraft(track: Track, cars: Car[], dt: number, racing: boolean) {
+  for (const c of cars) {
+    if (!racing || c.respawn > 0 || c.air || c.stun > 0 || c.finished != null || c.turbo > 0 || c.v < DRAFT_MIN_SPEED) {
+      c.draftT = 0;
+      continue;
+    }
+    let inTunnel = false;
+    for (const o of cars) {
+      if (o === c || o.respawn > 0) continue;
+      const ahead = sDelta(track, c.s, o.s);
+      if (ahead >= DRAFT_MIN && ahead <= DRAFT_MAX && Math.abs(o.d - c.d) < DRAFT_LAT && Math.abs(o.y - c.y) < 2) {
+        inTunnel = true;
+        break;
+      }
+    }
+    if (inTunnel) {
+      c.draftT += dt;
+      if (c.draftT >= DRAFT_TIME) giveBoost(c, 'draft');
+    } else c.draftT = Math.max(0, c.draftT - DRAFT_DECAY * dt);
+  }
 }
 
 /** Araçlar birbirini iter (dünyada daire çarpışması, pist koordinatına geri çevrilir). */

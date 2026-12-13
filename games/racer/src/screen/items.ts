@@ -1,21 +1,43 @@
-// Eşya kutuları, roketler ve eşya seçimi (geride olana daha iyi eşya).
+// Eşya kutuları, roketler ve eşya seçimi (lidere mesafeye göre; oyuncu fark etmez).
 import * as THREE from 'three';
 import type { ItemKind } from '../protocol';
-import { sDelta, type Car } from './physics';
+import { mech, sDelta, type Car } from './physics';
 import type { Track } from './track';
+import { ITEM_BANDS, ITEM_NO_ROCKET_TIME, ITEM_WEIGHTS } from './tuning';
 
 export const BOX_RESPAWN = 3.5;
 const ROCKET_SPEED = 62;
 const ROCKET_LIFE = 3.4;
 
-/** Sıraya göre eşya: önde kalkan ağırlıklı, geride roket/turbo. */
-export function rollItem(place: number, n: number, rnd = Math.random): ItemKind {
-  const p = n > 1 ? (place - 1) / (n - 1) : 0.5;
-  const w = { rocket: 0.28 + 0.27 * p, turbo: 0.14 + 0.46 * p, shield: Math.max(0.08, 0.58 - 0.5 * p) };
-  let r = rnd() * (w.rocket + w.turbo + w.shield);
-  if ((r -= w.rocket) < 0) return 'rocket';
+/** Lidere mesafe bandı: 0 (0–20 m) … 3 (100+ m). */
+export function itemBand(gap: number) {
+  let b = 0;
+  while (b < ITEM_BANDS.length && gap >= ITEM_BANDS[b]) b++;
+  return b;
+}
+
+/** Bant ağırlıklarıyla eşya: lider bandı kalkan ağırlıklı, arkalar turbo/roket; ilk ITEM_NO_ROCKET_TIME sn roket yok. */
+export function rollItem(band: number, raceTime: number, rnd = Math.random): ItemKind {
+  const w = ITEM_WEIGHTS[Math.min(band, ITEM_WEIGHTS.length - 1)];
+  const rocket = raceTime < ITEM_NO_ROCKET_TIME ? 0 : w.rocket;
+  let r = rnd() * (rocket + w.turbo + w.shield);
+  if ((r -= rocket) < 0) return 'rocket';
   if ((r -= w.turbo) < 0) return 'turbo';
   return 'shield';
+}
+
+/** Kutuyu alan araç için eşya seçer (lider = bitirmemişler içinde en ilerideki). */
+export function pickItem(c: Car, cars: Car[], raceTime: number): ItemKind {
+  let lead = c.dist;
+  for (const o of cars) if (o.finished == null && o.dist > lead) lead = o.dist;
+  const band = itemBand(lead - c.dist);
+  const kind = rollItem(band, raceTime);
+  mech.items[band][kind]++;
+  if (raceTime < ITEM_NO_ROCKET_TIME) {
+    mech.earlyItems++;
+    if (kind === 'rocket') mech.earlyRockets++;
+  }
+  return kind;
 }
 
 interface Box {

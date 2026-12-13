@@ -9,14 +9,14 @@ import { forest } from './tracks/forest';
 import { desert } from './tracks/desert';
 import { buildWorld, type World } from './world';
 import {
-  collideCars, createCar, LAPS, placeCar, SHIELD_TIME, STEP, stepCar, STUN_TIME, TURBO_TIME, unsafeAt,
+  collideCars, createCar, giveBoost, LAPS, mech, placeCar, resetMech, SHIELD_TIME, STEP, stepCar, stepDraft, STUN_TIME, unsafeAt,
   type Car, type PhysEvent,
 } from './physics';
-import { ItemBoxes, Rockets, rollItem } from './items';
+import { ItemBoxes, itemBand, pickItem, Rockets, rollItem } from './items';
 import { botThink } from './bots';
 import { CarView } from './car';
 import { INTRO_TIME, RaceCamera, type CamMode } from './camera';
-import { Particles } from './fx';
+import { MechFx, Particles } from './fx';
 import { Hud } from './hud';
 import { clamp } from './util';
 import { createPads, KEYBOARD_ID } from './input';
@@ -47,6 +47,8 @@ const scene = new THREE.Scene();
 const camera = new RaceCamera(innerWidth / innerHeight);
 const particles = new Particles(pixelRatio);
 scene.add(particles.points);
+const mechFx = new MechFx(particles);
+scene.add(mechFx.wind);
 const hud = new Hud(document.getElementById('hud')!);
 
 function resize() {
@@ -112,7 +114,6 @@ const adminName = () => (players.find((p) => p.id === adminId())?.name ?? 'Yöne
 /** Test için olay sayaçları. */
 const stats = { falls: 0, catchups: 0, hits: 0, blocks: 0, lands: 0, items: 0, uses: 0 };
 
-const BOT_NAMES = ['Ada', 'Efe', 'Mira', 'Kaan', 'Lale', 'Arda', 'Nil', 'Deniz'];
 const GRID = 8;
 /** Platformda boş yerleri botlarla 8 araca tamamla (yönetici kumandadan açar/kapatır). */
 let fillBots = true;
@@ -120,13 +121,12 @@ let fillBots = true;
 /** Yarışa girecek botlar: oyuncuların kullanmadığı ad ve renklerle. */
 function botList(): GamePlayer[] {
   const n = sdk.standalone ? clamp(Number(params.get('bots') ?? 3), 0, GRID - players.length) : fillBots ? Math.max(0, GRID - players.length) : 0;
-  const names = new Set(players.map((p) => p.name.toLocaleLowerCase('tr')));
   const colors = new Set(players.map((p) => p.color.toLowerCase()));
-  const freeNames = BOT_NAMES.filter((b) => !names.has(b.toLocaleLowerCase('tr')));
   const freeColors = [...PLAYER_COLORS, '#ff5a36', '#7ff3ff', '#f4f4f5', '#ffa34d'].filter((c) => !colors.has(c.toLowerCase()));
   return Array.from({ length: n }, (_, i) => ({
     id: `bot${i}`,
-    name: freeNames[i] ?? `Bot ${i + 1}`,
+    // Botlar karaktersiz; birden çoksa ayırt etmek için numaralı.
+    name: n === 1 ? 'BOT' : `BOT ${i + 1}`,
     color: freeColors[i % freeColors.length],
   }));
 }
@@ -200,6 +200,7 @@ function startRace() {
   });
   cur.boxes.reset();
   cur.rockets.clear();
+  resetMech();
   raceTime = 0;
   firstFinish = null;
   finishCount = 0;
@@ -253,16 +254,12 @@ function useItem(c: Car | undefined) {
   else if (kind === 'shield') {
     c.shield = SHIELD_TIME;
     c.activeMax = SHIELD_TIME;
-  } else {
-    c.turbo = TURBO_TIME;
-    c.activeMax = TURBO_TIME;
-    particles.burst(views.get(c.id)!.root.position, 0x7ff3ff, 14, 8, 0.8);
-  }
+  } else giveBoost(c, 'turbo');
   syncOne(c.id, true);
 }
 
 function giveItem(c: Car) {
-  const kind: ItemKind = rollItem(c.place, cars.length);
+  const kind: ItemKind = pickItem(c, cars, raceTime);
   stats.items++;
   c.item = kind;
   c.itemT = 0.6 + Math.random() * 1.6;
@@ -286,8 +283,6 @@ function onPhys(e: PhysEvent) {
     stats.falls++;
     hud.toast(`${c.name} düştü!`, c.color);
     syncOne(c.id, true);
-  } else if (e.type === 'boost') {
-    particles.burst(c.pos, 0x7ff3ff, 8, 6, 0.6, 0.4, 0.6);
   } else if (e.type === 'scrape') {
     particles.burst(c.pos.clone().setY(c.pos.y + 0.6), 0xffd35a, 6, 7, 0.35, 0.3, 0.8);
   }
@@ -356,6 +351,7 @@ function step(dt: number) {
     stepCar(track, c, dt, { racing, emit: onPhys });
   }
   collideCars(track, cars);
+  stepDraft(track, cars, dt, phase === 'race');
   if (phase === 'race') {
     cur.boxes.step(dt, cars, giveItem);
   } else cur.boxes.step(dt, [], giveItem);
@@ -552,13 +548,14 @@ function render(dt: number) {
   for (const v of views.values()) {
     const c = v.car;
     if (c.air || c.respawn > 0 || Math.abs(c.v) < 9 || !v.root.visible) continue;
-    const drift = c.inB && Math.abs(c.steer) > 0.3;
+    const drift = c.drift;
     if (Math.random() < (drift ? 0.9 : 0.35) * dt * 60) {
       const p = v.root.position;
       const yaw = Math.atan2(c.pos.z - c.prevPos.z, c.pos.x - c.prevPos.x);
       particles.emit(p.x - Math.cos(yaw) * 1.8 + (Math.random() - 0.5), p.y + 0.3, p.z - Math.sin(yaw) * 1.8 + (Math.random() - 0.5), (Math.random() - 0.5) * 2, 0.8 + Math.random(), (Math.random() - 0.5) * 2, dust, drift ? 0.9 : 0.6, 0.6, { grow: 2.4, drag: 1.5, alpha: 0.45 });
     }
   }
+  mechFx.update(dt, cars, (c) => views.get(c.id)!.root);
   for (const r of cur.rockets.list) particles.emit(r.view.position.x, r.view.position.y, r.view.position.z, 0, 0.5, 0, 0xdedad2, 0.7, 0.6, { grow: 2.5 });
   particles.update(dt);
 
@@ -639,6 +636,10 @@ requestAnimationFrame(frame);
     get raceTime() { return raceTime; },
     get results() { return results; },
     stats,
+    /** Mekanik sayaçları: boost kaynakları, driftler, eşya bantları (tuning.ts). */
+    mech,
+    itemBand,
+    rollItem,
     scene,
     renderer,
     camera,

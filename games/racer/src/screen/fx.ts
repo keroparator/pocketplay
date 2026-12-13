@@ -1,7 +1,10 @@
 // Parçacıklar: toz, patlama, kıvılcım, iniş halkası. Tek Points nesnesi, sabit havuz.
+// MechFx: drift kıvılcımı, rüzgâr çizgileri ve boost patlaması (araç durumundan okunur).
 import * as THREE from 'three';
+import type { Car } from './physics';
+import { DRAFT_TIME, DRIFT_CHARGE } from './tuning';
 
-const MAX = 900;
+const MAX = 1200;
 
 export class Particles {
   points: THREE.Points;
@@ -115,5 +118,124 @@ export class Particles {
     g.attributes.size.needsUpdate = true;
     g.attributes.alpha.needsUpdate = true;
     g.attributes.color.needsUpdate = true;
+  }
+}
+
+// ------------------------------------------------------------------ mekanik efektleri
+/** Boost rengi: alev (car.ts), boost patlaması ve dolmuş drift kıvılcımı aynı renk ("şimdi bırakırsam boost"). */
+export const BOOST_COLOR = 0x7ff3ff;
+const SPARK_COLOR = 0xffa34d;
+const WIND_MAX = 96;
+const WIND_LIFE = 0.32;
+
+interface Streak {
+  life: number;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  yaw: number;
+  len: number;
+}
+
+export class MechFx {
+  /** Rüzgâr çizgileri: ince uzun kutular (TV'den okunsun diye 1 px çizgi değil). */
+  wind: THREE.InstancedMesh;
+  private streaks: Streak[] = [];
+  private seen = new WeakMap<Car, number>();
+  private m = new THREE.Matrix4();
+  private q = new THREE.Quaternion();
+  private e = new THREE.Euler();
+  private v = new THREE.Vector3();
+  private sc = new THREE.Vector3();
+  private fwd = new THREE.Vector3();
+  private side = new THREE.Vector3();
+
+  constructor(private particles: Particles) {
+    this.wind = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 0.15, 0.15),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, fog: false }),
+      WIND_MAX,
+    );
+    this.wind.frustumCulled = false;
+    this.wind.count = 0;
+  }
+
+  /** root: aracın çizimdeki (ara değerli) kökü. */
+  update(dt: number, cars: Car[], root: (c: Car) => THREE.Object3D) {
+    const P = this.particles;
+    for (const c of cars) {
+      const r = root(c);
+      // Boost başlangıcı: her kaynakta aynı patlama.
+      if (c.boostSeq !== (this.seen.get(c) ?? 0)) {
+        this.seen.set(c, c.boostSeq);
+        if (r.visible) P.burst(r.position, BOOST_COLOR, 14, 8, 0.8);
+      }
+      if (!r.visible || c.respawn > 0) continue;
+      this.fwd.set(1, 0, 0).applyQuaternion(r.quaternion);
+      this.side.set(0, 0, 1).applyQuaternion(r.quaternion);
+      const p = r.position;
+      // Drift kıvılcımı: arka tekerleklerden; DRIFT_CHARGE dolunca büyük, yoğun ve boost renginde (tek eşik).
+      if (c.drift && !c.air) {
+        const ready = c.driftT >= DRIFT_CHARGE;
+        const n = Math.floor((ready ? 110 : 24) * dt + Math.random());
+        for (let k = 0; k < n; k++) {
+          const sgn = k % 2 ? 1 : -1;
+          const back = 3 + Math.random() * 4;
+          const out = (1 + Math.random() * 3) * sgn;
+          P.emit(
+            p.x - this.fwd.x * 1.1 + this.side.x * 0.98 * sgn, p.y + 0.25, p.z - this.fwd.z * 1.1 + this.side.z * 0.98 * sgn,
+            -this.fwd.x * back + this.side.x * out, 2 + Math.random() * 3, -this.fwd.z * back + this.side.z * out,
+            ready ? BOOST_COLOR : SPARK_COLOR, ready ? 0.42 : 0.26, ready ? 0.34 : 0.22,
+            { grow: 0.4, drag: 2.5, grav: -14, alpha: 1 },
+          );
+        }
+      }
+      // Rüzgâr çizgileri: tünel doldukça sıklaşır ve uzar.
+      if (c.draftT > 0.05) {
+        const f = Math.min(1, c.draftT / DRAFT_TIME);
+        const n = Math.floor((14 + 50 * f) * dt + Math.random());
+        const yaw = Math.atan2(this.fwd.z, this.fwd.x);
+        const sp = Math.abs(c.v) * 0.45;
+        for (let k = 0; k < n; k++) {
+          if (this.streaks.length >= WIND_MAX) this.streaks.shift();
+          const lat = (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 0.9);
+          const ahead = -1 + Math.random() * 4;
+          this.streaks.push({
+            life: WIND_LIFE,
+            x: p.x + this.fwd.x * ahead + this.side.x * lat,
+            y: p.y + 0.5 + Math.random() * 1.6,
+            z: p.z + this.fwd.z * ahead + this.side.z * lat,
+            vx: this.fwd.x * sp,
+            vz: this.fwd.z * sp,
+            yaw,
+            len: 1.6 + Math.random() * 1.8 + f * 1.2,
+          });
+        }
+      }
+    }
+    // Çizgiler araçla aynı yönde ama daha yavaş gider: araca göre geriye akar.
+    let i = 0;
+    for (const s of this.streaks) {
+      s.life -= dt;
+      if (s.life <= 0) continue;
+      s.x += s.vx * dt;
+      s.z += s.vz * dt;
+      const k = Math.sin((s.life / WIND_LIFE) * Math.PI); // doğup söner
+      this.e.set(0, -s.yaw, 0);
+      this.q.setFromEuler(this.e);
+      this.sc.set(s.len * (0.5 + 0.5 * k), Math.max(0.01, k), Math.max(0.01, k));
+      this.m.compose(this.v.set(s.x, s.y, s.z), this.q, this.sc);
+      this.wind.setMatrixAt(i++, this.m);
+    }
+    this.streaks = this.streaks.filter((s) => s.life > 0);
+    this.wind.count = i;
+    this.wind.instanceMatrix.needsUpdate = true;
+  }
+
+  reset() {
+    this.streaks = [];
+    this.wind.count = 0;
   }
 }

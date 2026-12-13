@@ -1,0 +1,55 @@
+// Roket Ralli mekanik sabitleri tek yerde (testte buradan ayarlanır). Kaynak: docs/arastirma/plan.md,
+// sayılar plan-fazli-2026-12-08.md; "tahmin" yazanlar denenmedi, gerçek oyunda ayarlanacak.
+
+// ---------------------------------------------------------------- tek boost
+/** Bütün hızlanmalar (drift, rüzgâr tüneli, hız şeridi, turbo eşyası, gruba geri dönüş) bu değeri kullanır. */
+export const BOOST_MUL = 1.25; // +%25 hız (plan.md)
+export const BOOST_TIME = 1.2; // sn; boost sürerken yenisi gelirse süre baştan başlar
+/** Boost sırasında hedef hıza çıkış ivmesi (m/s²); önceki turbo ile aynı. */
+export const BOOST_ACCEL = 28.6;
+
+// ---------------------------------------------------------------- drift (fren + yön)
+/** Drift bu hızın üstünde başlar (m/s; eski kod da 14 kullanıyordu). */
+export const DRIFT_MIN_SPEED = 14;
+/** Hız bunun altına düşerse drift biter. Tahmin. */
+export const DRIFT_KEEP_SPEED = 9;
+/** Direksiyon girdisi bu mutlak değerin üstündeyse fren drifte döner (kumanda ±1 yollar, bot ara değer). */
+export const DRIFT_STEER_IN = 0.3;
+/** Drift sırasında hafif yavaşlama (m/s²; eski plan 3–4). Tam fren 30. */
+export const DRIFT_DECEL = 3.5;
+/** Kaymadan gelen hız kaybı çarpanı; normal sürüşte 0.7. Tahmin. */
+export const DRIFT_SLIP_LOSS = 0.25;
+/** Driftte dönüş keskinliği ve tutunma (eski kodla aynı). */
+export const DRIFT_TURN = 1.45;
+export const DRIFT_GRIP = 2.6;
+/** Bu kadar süren drift bırakılınca standart boost. Kademe yok. */
+export const DRIFT_CHARGE = 0.7;
+
+// ---------------------------------------------------------------- rüzgâr tüneli
+/** Rakibin bu aralıkta arkasında (pist boyunca, m) ve yanal farkı bundan azsa tünel dolar. */
+export const DRAFT_MIN = 3;
+export const DRAFT_MAX = 14;
+export const DRAFT_LAT = 1.8;
+/** Tünelde bu kadar kalınca standart boost. */
+export const DRAFT_TIME = 1.2;
+/** Tünelden çıkınca dolum bu hızla boşalır (kısa kopmalar affedilir). Tahmin. */
+export const DRAFT_DECAY = 2;
+/** Bu hızın altında tünel dolmaz (m/s). Tahmin. */
+export const DRAFT_MIN_SPEED = 15;
+
+// ---------------------------------------------------------------- mesafeye göre eşya
+/** Lidere mesafe bantlarının üst sınırları (m): 0–20, 20–50, 50–100, 100+. */
+export const ITEM_BANDS = [20, 50, 100];
+/** Bant başına ağırlıklar (lider bandı kalkan ağırlıklı, arkalar turbo/roket). Oranlar tahmin. */
+export const ITEM_WEIGHTS = [
+  { rocket: 0.2, turbo: 0.15, shield: 0.65 },
+  { rocket: 0.35, turbo: 0.35, shield: 0.3 },
+  { rocket: 0.4, turbo: 0.45, shield: 0.15 },
+  { rocket: 0.4, turbo: 0.55, shield: 0.05 },
+] as const;
+/** Yarışın ilk bu kadar saniyesinde güçlü eşya (roket) çıkmaz. */
+export const ITEM_NO_ROCKET_TIME = 20;
+
+// ---------------------------------------------------------------- botlar
+/** Bu eğriliğin (1/m) üstündeki virajda bot drift eder. Tahmin. */
+export const BOT_DRIFT_K = 0.02;

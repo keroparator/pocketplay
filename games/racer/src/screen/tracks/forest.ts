@@ -2,14 +2,18 @@
 import * as THREE from 'three';
 import type { TrackDef } from '../track';
 import { blocksView, bushGeo, inChannel, instanced, pineGeo, rockGeo, roundTreeGeo, scatter, tint } from '../props';
+import { FOREST } from '../env/biomes';
+import { lowKeep } from '../env/decor';
+import { toonVC } from '../env/toon';
 import { fbm, rng, smoothstep } from '../util';
 
-const grassA = new THREE.Color('#5c9a3c');
-const grassB = new THREE.Color('#7fb04a');
-const grassDark = new THREE.Color('#3f7a35');
-const rock = new THREE.Color('#857f70');
-const mud = new THREE.Color('#6e5a3e');
-const dirt = new THREE.Color('#9a7a52');
+const G = FOREST.ground;
+const grassA = new THREE.Color(G.a);
+const grassB = new THREE.Color(G.b);
+const grassDark = new THREE.Color(G.dark);
+const rock = new THREE.Color(G.rock);
+const mud = new THREE.Color(G.low);
+const dirt = new THREE.Color(G.edge);
 
 export const forest: TrackDef = {
   info: { id: 'forest', title: 'Çam Vadisi', sub: 'Çam ormanı · tepeler, köprü ve dere atlaması' },
@@ -46,27 +50,8 @@ export const forest: TrackDef = {
     { kind: 'gap', at: 16, off: 28, len: 13, water: true },
     { kind: 'boost', at: 20, off: 5, d: 0 },
   ],
-  env: {
-    skyTop: 0x4f9be0,
-    skyHorizon: 0xd6ecef,
-    fog: 0xc4dfd9,
-    fogNear: 90,
-    fogFar: 520,
-    sun: 0xfff0d2,
-    sunIntensity: 1.7,
-    sunDir: [0.45, 1, 0.3],
-    hemiSky: 0xd4ecff,
-    hemiGround: 0x4a6a2c,
-    hemiIntensity: 1.15,
-    road: 0xb08458,
-    roadDark: 0x6d4f33,
-    shoulder: 0x7aa64a,
-    wall: 0x9a6a3e,
-    wallPost: 0x6b4426,
-    dust: 0xb59670,
-    water: 0x3f9cc0,
-    far: 0x4c7a55,
-  },
+  env: FOREST,
+
   terrain(x, z, near) {
     const out = Math.max(0, near.dist - 12);
     const valley = Math.min(out * 0.13, 16);
@@ -77,47 +62,50 @@ export const forest: TrackDef = {
   terrainColor(x, z, h, slope, near, out) {
     const n = fbm(x / 23, z / 23) * 0.5 + 0.5;
     out.copy(grassA).lerp(grassB, n);
-    if (fbm(x / 9, z / 9) > 0.35) out.lerp(grassDark, 0.5);
+    if (fbm(x / 9, z / 9) > 0.3) out.lerp(grassDark, 0.55);
     if (near.dist < 12.5) out.lerp(dirt, 0.45);
     if (h < near.baseY - 2.5) out.lerp(mud, smoothstep(-2.5, -5, h - near.baseY));
     if (slope > 0.55) out.lerp(rock, smoothstep(0.55, 1.1, slope));
   },
-  decorate(track, root, low) {
+  decorate(track, root) {
     const r = rng(11);
-    const k = low ? 0.5 : 1;
-    // Uzak orman.
-    const farTrees = scatter(track, r, Math.round(1300 * k), 22, 230, (x, z, nr) => !blocksView(track, nr) && !inChannel(track, x, z));
-    // Ağaç tüneli: düz kısımlarda pistin hemen kenarı (köprü ve atlama hariç).
-    const tunnel = scatter(track, r, Math.round(260 * k), track.wallD + 2.5, track.wallD + 9, (x, z, nr) => {
+    const F = FOREST.foliage;
+    // Uzak orman (gölge atmaz; düşükte yarısı).
+    const farTrees = scatter(track, r, 1300, 22, 230, (x, z, nr) => !blocksView(track, nr) && !inChannel(track, x, z));
+    // Ağaç tüneli: düz kısımlarda pistin hemen kenarı (köprü ve atlama hariç); gölge atar.
+    const tunnel = scatter(track, r, 260, track.wallD + 2.5, track.wallD + 9, (x, z, nr) => {
       if (inChannel(track, x, z, 10)) return false;
       if (blocksView(track, nr)) return false;
       const p = track.at(nr.s);
       return Math.abs(p.k) < 0.012;
     });
-    const pines = [...farTrees, ...tunnel];
-    for (const t of pines) {
+    for (const t of [...farTrees, ...tunnel]) {
       t.s = 0.8 + r() * 0.7;
       t.sy = 0.85 + r() * 0.5;
       t.ry = r() * 6.3;
-      t.color = new THREE.Color().setHSL(0.3 + r() * 0.06, 0.35 + r() * 0.2, 0.42 + r() * 0.15).multiplyScalar(2.2);
+      t.color = new THREE.Color().setHSL(F.h + r() * 0.06, F.s + r() * 0.2, F.l + r() * 0.14).multiplyScalar(1.5);
     }
-    const round = pines.splice(0, Math.round(pines.length * 0.2));
-    root.add(instanced(pineGeo(), pines));
-    root.add(instanced(roundTreeGeo(), round));
+    const round = farTrees.splice(0, Math.round(farTrees.length * 0.2));
+    const windy = toonVC('vc', 'tree');
+    root.add(lowKeep(instanced(pineGeo(), farTrees, windy), 0.5));
+    root.add(lowKeep(instanced(roundTreeGeo(), round, windy), 0.5));
+    const near = instanced(pineGeo(), tunnel, windy);
+    near.castShadow = true;
+    root.add(lowKeep(near, 0.6));
     // Kayalar ve çalılar.
-    const rocks = scatter(track, r, Math.round(160 * k), track.wallD + 2, 120);
+    const rocks = scatter(track, r, 160, track.wallD + 2, 120);
     for (const t of rocks) {
       t.s = 0.6 + r() * 2.2;
       t.ry = r() * 6;
       t.y -= 0.3;
     }
-    root.add(instanced(tint(rockGeo(5), '#8d887c'), rocks));
-    const bushes = scatter(track, r, Math.round(240 * k), track.wallD + 1.5, 60, (x, z) => !inChannel(track, x, z, 2));
+    root.add(lowKeep(instanced(tint(rockGeo(5), '#9a9486'), rocks), 0.5));
+    const bushes = scatter(track, r, 240, track.wallD + 1.5, 60, (x, z) => !inChannel(track, x, z, 2));
     for (const t of bushes) {
       t.s = 0.5 + r() * 0.8;
       t.ry = r() * 6;
     }
-    root.add(instanced(bushGeo(), bushes));
+    root.add(lowKeep(instanced(bushGeo(), bushes, toonVC('vc', 'tree')), 0.5));
     // Dere kenarı taşları.
     const creekRocks = [];
     for (const c of track.channels) {
@@ -130,6 +118,6 @@ export const forest: TrackDef = {
         creekRocks.push({ x, z, y: track.terrainH(x, z) + 0.2, s: 0.6 + r() * 1.3, ry: r() * 6 });
       }
     }
-    root.add(instanced(tint(rockGeo(8), '#7d796d'), creekRocks));
+    root.add(instanced(tint(rockGeo(8), '#8a857a'), creekRocks));
   },
 };

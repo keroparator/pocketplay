@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { TrackInfo } from '../protocol';
 import { clamp, smoothstep } from './util';
+import type { Biome } from './env/biome';
 
 /** Özellik konumu: kontrol noktası indeksi (`at`) + metre kayması (`off`). */
 export type Feature =
@@ -26,26 +27,13 @@ export interface TerrainNear {
   baseY: number;
 }
 
-export interface Env {
-  skyTop: number;
-  skyHorizon: number;
-  fog: number;
-  fogNear: number;
-  fogFar: number;
-  sun: number;
-  sunIntensity: number;
-  sunDir: [number, number, number];
-  hemiSky: number;
-  hemiGround: number;
-  hemiIntensity: number;
-  road: number;
-  roadDark: number;
-  shoulder: number;
-  wall: number;
-  wallPost: number;
-  dust: number;
-  water?: number;
-  far: number;
+/** Pistin görsel teması (biyom): env/biome.ts. Eski adıyla da kullanılır. */
+export type Env = Biome;
+
+/** Pistin `decorate` işlevine verilen yardımcılar. */
+export interface DecorCtx {
+  /** Önbellekli arazi yüksekliği (terrainH'den hızlı). */
+  groundAt(x: number, z: number): number;
 }
 
 export interface TrackDef {
@@ -59,8 +47,12 @@ export interface TrackDef {
   terrain(x: number, z: number, near: TerrainNear, track: Track): number;
   /** Arazi tepe rengi (r,g,b 0..1) — yükseklik ve eğime göre. */
   terrainColor(x: number, z: number, h: number, slope: number, near: TerrainNear, out: THREE.Color): void;
-  /** Ortama özgü süs (ağaç, kaya, kaktüs...). */
-  decorate(track: Track, root: THREE.Group, low: boolean): void;
+  /**
+   * Piste özgü süs (ağaç, kaya, kaktüs, kemer...). Ortak yol kenarı süsleri (çim, çiçek, tabela,
+   * flama) biyomdan otomatik gelir (env/decor.ts). Düşük kalitede seyreltilecek örnekli süsleri
+   * `lowKeep(mesh, oran)` ile etiketle; uzak/çok sayıda olanlar gölge atmaz, yola yakın büyükler atar.
+   */
+  decorate(track: Track, root: THREE.Group, ctx: DecorCtx): void;
 }
 
 export const F_GAP = 1;

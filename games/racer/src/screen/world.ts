@@ -1,15 +1,35 @@
-// Pistten dünya üretimi: gökyüzü, ışık, arazi, yol şeritleri, bariyer, köprü, su, başlangıç kapısı.
+// Pistten dünya üretimi: gökyüzü/bulut/dağ, ışık ve gölge, arazi, yol şeritleri, bariyer, köprü,
+// su, yol kenarı süsleri, başlangıç kapısı. Görsel parametrelerin hepsi pistin biyomundan
+// (`def.env`, env/biome.ts); kalite (quality.ts) ızgara hücresini, gölgeyi, rüzgârı ve süs
+// yoğunluğunu belirler. Her kare `update` (rüzgâr/su zamanı, bulut, gölgeyi kameraya taşıma).
 import * as THREE from 'three';
-import { F_BRIDGE, F_GAP, F_RAMP, SHOULDER, type TerrainNear, type Track } from './track';
+import { F_BRIDGE, F_GAP, F_RAMP, type TerrainNear, type Track } from './track';
 import { instanced, merge, tint, type Placement } from './props';
 import { clamp, rng } from './util';
+import type { Quality } from './quality';
+import { clouds, mountains, skyDome } from './env/sky';
+import { toon, windUniforms } from './env/toon';
+import { waterLevelAt, waterMaterial, waterMesh, waterTime } from './env/water';
+import { buildDecor } from './env/decor';
 
 export interface World {
   root: THREE.Group;
   track: Track;
   /** Arazi yüksekliği (önbellekli ızgaradan, kamera için hızlı). */
   groundAt(x: number, z: number): number;
+  /** Kanal içindeyse su yüzeyi yüksekliği (sıçrama). */
+  waterAt(x: number, z: number): number | null;
+  sun: THREE.DirectionalLight;
+  /** Her kare: rüzgâr/su zamanı, bulut kayması, gölge kutusunu kameranın baktığı yere taşıma. */
+  update(dt: number, cam: THREE.Camera): void;
+  /** Kalite değişince (yeniden kurmadan): gölge, rüzgâr, süs yoğunluğu. */
+  setQuality(q: Quality): void;
+  /** Bu dünya hangi arazi hücresiyle kuruldu (kalite değişince önbellek kararı için). */
+  cell: number;
 }
+
+/** Gölge kutusunun yarı genişliği (m): grup kamerasının kadrajını kapsar. */
+const SHADOW_HALF = 52;
 
 // ------------------------------------------------------------ dokular
 
@@ -168,50 +188,50 @@ function ribbon(track: Track, cols: Col[], filter: (i: number) => boolean, vScal
   return g;
 }
 
-function addMesh(root: THREE.Group, g: THREE.BufferGeometry | null, m: THREE.Material) {
+function addMesh(root: THREE.Group, g: THREE.BufferGeometry | null, m: THREE.Material, receive = true) {
   if (!g) return null;
   // Kesit sütunları iki yanda ters sırada olabilir; çift yüzlü çiz.
   m.side = THREE.DoubleSide;
   const mesh = new THREE.Mesh(g, m);
+  mesh.receiveShadow = receive;
   root.add(mesh);
   return mesh;
 }
 
+
 // ------------------------------------------------------------ dünya
 
-export function buildWorld(track: Track, low: boolean): World {
+export function buildWorld(track: Track, q: Quality): World {
   const def = track.def;
   const env = def.env;
   const root = new THREE.Group();
   const F = track.flags;
+  const b = track.bounds;
+  const margin = 240;
 
-  // Gökyüzü kubbesi (dikey renk geçişi).
-  const sky = new THREE.Mesh(
-    new THREE.SphereGeometry(1800, 24, 12),
-    new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: { top: { value: new THREE.Color(env.skyTop) }, hor: { value: new THREE.Color(env.skyHorizon) } },
-      vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader:
-        'uniform vec3 top; uniform vec3 hor; varying vec3 vP; void main(){ float h = clamp(normalize(vP).y * 2.2, 0.0, 1.0); gl_FragColor = vec4(mix(hor, top, pow(h, 0.7)), 1.0); }',
-    }),
-  );
-  sky.renderOrder = -1;
-  sky.frustumCulled = false;
-  root.add(sky);
+  // ---------------------------------------------------- gökyüzü, bulut, uzak dağlar
+  root.add(skyDome(env));
+  const cloudGroup = clouds(env, b);
+  if (cloudGroup) root.add(cloudGroup);
+  root.add(mountains(env, b, margin));
 
+  // ---------------------------------------------------- ışık ve gölge
   const hemi = new THREE.HemisphereLight(env.hemiSky, env.hemiGround, env.hemiIntensity);
   root.add(hemi);
   const sun = new THREE.DirectionalLight(env.sun, env.sunIntensity);
-  sun.position.set(...env.sunDir).multiplyScalar(100);
-  root.add(sun);
+  const sunDir = new THREE.Vector3(...env.sunDir).normalize();
+  sun.position.copy(sunDir).multiplyScalar(100);
+  const sc = sun.shadow.camera;
+  sc.left = sc.bottom = -SHADOW_HALF;
+  sc.right = sc.top = SHADOW_HALF;
+  sc.near = 1;
+  sc.far = 320;
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.05;
+  root.add(sun, sun.target);
 
   // ---------------------------------------------------- arazi
-  const b = track.bounds;
-  const margin = 240;
-  const cell = low ? 7 : 4.5;
+  const cell = q.terrainCell;
   const x0 = b.minX - margin, z0 = b.minZ - margin;
   const nx = Math.ceil((b.maxX - b.minX + margin * 2) / cell) + 1;
   const nz = Math.ceil((b.maxZ - b.minZ + margin * 2) / cell) + 1;
@@ -260,22 +280,9 @@ export function buildWorld(track: Track, low: boolean): World {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
-    root.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
-  }
-
-  // Uzak dağ halkası (ufuk).
-  {
-    const r = rng(77);
-    const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
-    const R = Math.max(b.maxX - b.minX, b.maxZ - b.minZ) / 2 + margin + 60;
-    const items: Placement[] = [];
-    for (let i = 0; i < 46; i++) {
-      const a = (i / 46) * Math.PI * 2 + r() * 0.1;
-      const rr = R + r() * 120;
-      items.push({ x: cx + Math.cos(a) * rr, z: cz + Math.sin(a) * rr, y: b.minY - 10, s: 60 + r() * 70, sy: 0.5 + r() * 0.6, ry: r() * 6 });
-    }
-    const geo = tint(new THREE.ConeGeometry(1, 1.3, 6).translate(0, 0.65, 0), env.far);
-    root.add(instanced(geo, items));
+    const terrain = new THREE.Mesh(g, toon({ vertexColors: true, flat: true }));
+    terrain.receiveShadow = true;
+    root.add(terrain);
   }
 
   // ---------------------------------------------------- yol
@@ -283,16 +290,16 @@ export function buildWorld(track: Track, low: boolean): World {
   const notGap = (i: number) => !(F[i] & F_GAP);
   const plain = (i: number) => !(F[i] & (F_GAP | F_RAMP | F_BRIDGE));
   const dirt = dirtTex(def.info.id.length * 13);
-  const roadMat = new THREE.MeshLambertMaterial({ color: env.road, map: dirt });
+  const roadMat = toon({ color: env.road, map: dirt });
   const cols = (from: number, to: number, mode: YMode, dy: number, steps = 4): Col[] =>
     Array.from({ length: steps + 1 }, (_, k) => ({ d: from + ((to - from) * k) / steps, dy, mode }));
 
   addMesh(root, ribbon(track, cols(-hw, hw, 'road', 0.03), plain, 7), roadMat);
   // Rampalar: sarı-koyu ok deseni.
-  const rampMat = new THREE.MeshLambertMaterial({ map: chevronTex('#3a2a1c', '#ffc933') });
+  const rampMat = toon({ map: chevronTex('#3a2a1c', '#ffc933') });
   addMesh(root, ribbon(track, cols(-hw, hw, 'road', 0.03, 2), (i) => !!(F[i] & F_RAMP) && notGap(i), 5), rampMat);
   // Rampa yan yüzleri.
-  const sideMat = new THREE.MeshLambertMaterial({ color: env.roadDark, flatShading: true });
+  const sideMat = toon({ color: env.roadDark, flat: true });
   for (const sg of [-1, 1]) {
     addMesh(
       root,
@@ -302,9 +309,9 @@ export function buildWorld(track: Track, low: boolean): World {
   }
   // Köprü: tahta kalaslar.
   const plank = plankTex();
-  addMesh(root, ribbon(track, cols(-wd, wd, 'base', 0.03, 2), (i) => !!(F[i] & F_BRIDGE), 3), new THREE.MeshLambertMaterial({ map: plank }));
+  addMesh(root, ribbon(track, cols(-wd, wd, 'base', 0.03, 2), (i) => !!(F[i] & F_BRIDGE), 3), toon({ map: plank }));
   // Kenar şeridi (shoulder) + dış etek: arazi uyumsuzluğunu gizler.
-  const shMat = new THREE.MeshLambertMaterial({ color: env.shoulder, map: dirt, flatShading: true });
+  const shMat = toon({ color: env.shoulder, map: dirt, flat: true });
   for (const sg of [-1, 1]) {
     addMesh(
       root,
@@ -328,15 +335,30 @@ export function buildWorld(track: Track, low: boolean): World {
       sideMat,
     );
   }
-  // Viraj bordürleri (kırmızı-beyaz).
-  const kerbMat = new THREE.MeshLambertMaterial({ map: stripeTex('#e8463a', '#f4f4f5') });
+  // Viraj bordürleri (kırmızı-beyaz): yoldan hafif yükseltilmiş, yuvarlak profilli şerit.
+  const kerbMat = toon({ map: stripeTex('#e8463a', '#f4f4f5') });
   const curvy = (i: number) => {
     if (!plain(i)) return false;
     for (let o = -6; o <= 6; o += 3) if (Math.abs(track.k[(i + o + track.n) % track.n]) > 0.02) return true;
     return false;
   };
   for (const sg of [-1, 1]) {
-    addMesh(root, ribbon(track, [{ d: sg * (hw - 0.7), dy: 0.06, mode: 'road' }, { d: sg * (hw + 0.5), dy: 0.06, mode: 'base' }], curvy, 4), kerbMat);
+    addMesh(
+      root,
+      ribbon(
+        track,
+        [
+          { d: sg * (hw - 0.75), dy: 0.04, mode: 'road' },
+          { d: sg * (hw - 0.35), dy: 0.13, mode: 'road' },
+          { d: sg * (hw + 0.1), dy: 0.15, mode: 'road' },
+          { d: sg * (hw + 0.5), dy: 0.05, mode: 'base' },
+        ],
+        curvy,
+        4,
+        false,
+      ),
+      kerbMat,
+    );
   }
   // Boşluk ağızları: dik toprak yüzü.
   {
@@ -351,12 +373,12 @@ export function buildWorld(track: Track, low: boolean): World {
         parts.push(tint(g, env.roadDark));
       }
     }
-    if (parts.length) root.add(new THREE.Mesh(merge(parts), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+    if (parts.length) root.add(new THREE.Mesh(merge(parts), toon({ vertexColors: true, side: THREE.DoubleSide })));
   }
 
   // ---------------------------------------------------- bariyer
-  const wallMat = new THREE.MeshLambertMaterial({ color: env.wall, flatShading: true });
-  const fence = def.info.id === 'forest';
+  const wallMat = toon({ color: env.wall, flat: true });
+  const fence = env.barrier === 'fence';
   for (const sg of [-1, 1]) {
     const d0 = sg * (wd + 0.05), d1 = sg * (wd + (fence ? 0.25 : 0.7));
     const lo = fence ? 0.45 : 0.0, hi = fence ? 0.95 : 0.75;
@@ -395,14 +417,15 @@ export function buildWorld(track: Track, low: boolean): World {
   }
 
   // ---------------------------------------------------- su ve köprü ayakları
-  for (const c of track.channels) {
-    if (!c.water) continue;
-    const g = new THREE.PlaneGeometry(c.halfW * 2 + 10, c.ext * 1.5);
-    g.rotateX(-Math.PI / 2);
-    const w = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: env.water ?? 0x3d8fb0, emissive: 0x0b2a3a }));
-    w.position.set(c.x, c.bottom + 2.2, c.z);
-    w.rotation.y = -Math.atan2(c.tz, c.tx);
-    root.add(w);
+  const waters: { c: (typeof track.channels)[number]; y: number }[] = [];
+  {
+    const wm = waterMaterial(env);
+    for (const c of track.channels) {
+      if (!c.water) continue;
+      const { mesh, y } = waterMesh(c, wm, groundAt);
+      root.add(mesh);
+      waters.push({ c, y });
+    }
   }
   {
     const legs: Placement[] = [];
@@ -418,13 +441,13 @@ export function buildWorld(track: Track, low: boolean): World {
     if (legs.length) root.add(instanced(tint(new THREE.CylinderGeometry(0.4, 0.5, 12, 6).translate(0, 6, 0), '#5a3c22'), legs));
   }
 
-  // ---------------------------------------------------- hız şeritleri
+  // ---------------------------------------------------- hız şeritleri (parlak: bloom'da parlar)
   {
-    const mat = new THREE.MeshBasicMaterial({ map: chevronTex('#0f6e8c', '#7ff3ff'), transparent: true, opacity: 0.95 });
+    const mat = new THREE.MeshBasicMaterial({ map: chevronTex('#0f6e8c', '#7ff3ff'), transparent: true, opacity: 0.95, color: new THREE.Color(1.5, 1.5, 1.5) });
     for (const bo of track.boosts) {
       const i0 = track.idx(bo.s0), i1 = track.idx(bo.s1);
       const g = ribbon(track, [{ d: bo.d - 2, dy: 0.08, mode: 'road' }, { d: bo.d + 2, dy: 0.08, mode: 'road' }], (i) => (i0 <= i1 ? i >= i0 && i <= i1 : i >= i0 || i <= i1), 2.5);
-      addMesh(root, g, mat);
+      addMesh(root, g, mat, false);
     }
   }
 
@@ -432,8 +455,9 @@ export function buildWorld(track: Track, low: boolean): World {
   {
     const p = track.at(0);
     const yaw = -Math.atan2(p.tz, p.tx);
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(2.4, hw * 2), new THREE.MeshLambertMaterial({ map: checkerTex() }));
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(2.4, hw * 2), toon({ map: checkerTex() }));
     line.rotation.set(-Math.PI / 2, 0, 0);
+    line.receiveShadow = true;
     const holder = new THREE.Group();
     holder.position.set(p.x, p.y + 0.06, p.z);
     holder.rotation.y = yaw;
@@ -443,10 +467,11 @@ export function buildWorld(track: Track, low: boolean): World {
     gate.position.set(p.x, p.base, p.z);
     gate.rotation.y = yaw;
     const postGeo = new THREE.BoxGeometry(0.7, 7.5, 0.7).translate(0, 3.75, 0);
-    const postMat = new THREE.MeshLambertMaterial({ color: 0x26262c });
+    const postMat = toon({ color: 0x26262c });
     for (const sg of [-1, 1]) {
       const m = new THREE.Mesh(postGeo, postMat);
       m.position.set(0, 0, sg * (wd + 0.8));
+      m.castShadow = true;
       gate.add(m);
     }
     const bt = bannerTex();
@@ -454,11 +479,68 @@ export function buildWorld(track: Track, low: boolean): World {
     const bm = new THREE.MeshBasicMaterial({ map: bt });
     const ban = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.9, wd * 2 + 2.3), [bm, bm, postMat, postMat, postMat, postMat]);
     ban.position.set(0, 6.8, 0);
+    ban.castShadow = true;
     gate.add(ban);
     root.add(gate);
   }
 
-  def.decorate(track, root, low);
+  // ---------------------------------------------------- süsler: biyom ortak + piste özgü
+  root.add(buildDecor(track, env, groundAt));
+  def.decorate(track, root, { groundAt });
 
-  return { root, track, groundAt };
+  // ---------------------------------------------------- kare güncellemesi ve kalite
+  const fwd = new THREE.Vector3(), ctr = new THREE.Vector3();
+  const lr = new THREE.Vector3(), lu = new THREE.Vector3();
+  lr.crossVectors(new THREE.Vector3(0, 1, 0), sunDir).normalize();
+  lu.crossVectors(sunDir, lr).normalize();
+  let shadowSize = q.shadowSize;
+
+  const world: World = {
+    root,
+    track,
+    groundAt,
+    sun,
+    cell,
+    waterAt: (x, z) => waterLevelAt(waters, x, z),
+    update(dt, cam) {
+      windUniforms.uWindT.value += dt;
+      waterTime.value += dt;
+      if (cloudGroup) cloudGroup.rotation.y += dt * 0.004;
+      if (!sun.castShadow) return;
+      // Gölge kutusu kameranın baktığı yere; ışık uzayında texel'e yuvarlanır (kayarken titremesin).
+      cam.getWorldDirection(fwd);
+      const cp = cam.position;
+      const hgt = Math.max(1, cp.y - groundAt(cp.x, cp.z));
+      const t = clamp(hgt / Math.max(0.2, -fwd.y), 10, 70) * 0.85;
+      ctr.copy(cp).addScaledVector(fwd, t);
+      ctr.y = groundAt(ctr.x, ctr.z);
+      const texel = (SHADOW_HALF * 2) / shadowSize;
+      const a = Math.round(ctr.dot(lr) / texel) * texel;
+      const bb = Math.round(ctr.dot(lu) / texel) * texel;
+      const c = ctr.dot(sunDir);
+      ctr.copy(lr).multiplyScalar(a).addScaledVector(lu, bb).addScaledVector(sunDir, c);
+      sun.target.position.copy(ctr);
+      sun.position.copy(ctr).addScaledVector(sunDir, 150);
+    },
+    setQuality(nq) {
+      sun.castShadow = nq.shadows;
+      if (shadowSize !== nq.shadowSize) {
+        shadowSize = nq.shadowSize;
+        sun.shadow.mapSize.set(shadowSize, shadowSize);
+        sun.shadow.map?.dispose();
+        sun.shadow.map = null;
+      }
+      windUniforms.uWind.value = nq.wind ? env.wind : 0;
+      root.traverse((o) => {
+        const m = o as THREE.InstancedMesh;
+        if (!m.isInstancedMesh || m.userData.lowKeep == null) return;
+        const full = m.userData.full as number;
+        m.count = nq.low ? Math.round(full * m.userData.lowKeep) : full;
+        m.visible = m.count > 0;
+      });
+    },
+  };
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
+  world.setQuality(q);
+  return world;
 }

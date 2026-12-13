@@ -28,10 +28,13 @@ import { esc, Hud } from './hud';
 import { clamp } from './util';
 import { createPads, KEYBOARD_ID } from './input';
 import { createMenu } from './menu';
+import { Gfx } from './render';
+import { qualityProfile, type Quality } from './quality';
 
 const params = new URLSearchParams(location.search);
 const sdk = connectScreen();
-const LOW = params.get('q') === 'low';
+/** Grafik kalitesi: platform ayarı (SDK), doğrudan açılışta ?quality=low. Oyun içinde değişirse uygulanır. */
+let Q: Quality = qualityProfile(sdk.settings().quality);
 const DEFS: TrackDef[] = [forest, desert];
 const TRACKS: TrackInfo[] = DEFS.map((d) => d.info);
 const COUNTDOWN = 3;
@@ -52,13 +55,11 @@ const CATCHUP_DELAY = 3;
 
 // ------------------------------------------------------------------ çizim kurulumu
 const canvas = document.getElementById('c') as HTMLCanvasElement;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !LOW, powerPreference: 'high-performance' });
-const pixelRatio = Math.min(devicePixelRatio || 1, LOW ? 1 : 1.5);
-renderer.setPixelRatio(pixelRatio);
-renderer.outputColorSpace = THREE.SRGBColorSpace;
+const gfx = new Gfx(canvas, Q, params.get('debug') === '1');
+const renderer = gfx.renderer;
 const scene = new THREE.Scene();
 const camera = new RaceCamera(innerWidth / innerHeight);
-const particles = new Particles(pixelRatio);
+const particles = new Particles(renderer.getPixelRatio());
 scene.add(particles.points);
 const mechFx = new MechFx(particles);
 scene.add(mechFx.wind);
@@ -67,7 +68,7 @@ const podium = new Podium(document.getElementById('hud')!);
 const cupTable = new CupTable(document.getElementById('hud')!);
 
 function resize() {
-  renderer.setSize(innerWidth, innerHeight, false);
+  gfx.resize();
   camera.cam.aspect = innerWidth / innerHeight;
   camera.cam.updateProjectionMatrix();
   podium.resize(innerWidth / innerHeight);
@@ -89,9 +90,11 @@ let cur: Loaded;
 
 function loadTrack(i: number) {
   let L = loaded.get(i);
+  // Kalite değiştiyse önbellekteki (görünmeyen) pist yeni arazi ızgarasıyla yeniden kurulur.
+  if (L && L !== cur && L.world.cell !== Q.terrainCell) L = undefined;
   if (!L) {
     const track = new Track(DEFS[i]);
-    const world = buildWorld(track, LOW);
+    const world = buildWorld(track, Q);
     const boxes = new ItemBoxes(track);
     const rockets = new Rockets(track);
     world.root.add(boxes.mesh, rockets.group);
@@ -101,6 +104,7 @@ function loadTrack(i: number) {
   if (cur === L) return;
   if (cur) scene.remove(cur.world.root);
   cur = L;
+  L.world.setQuality(Q);
   scene.add(L.world.root);
   const env = L.track.def.env;
   scene.fog = new THREE.Fog(env.fog, env.fogNear, env.fogFar);
@@ -693,6 +697,14 @@ const pads = createPads(sdk, {
   skipIntro: () => skipIntro(),
 });
 
+// Grafik kalitesi oyun içindeyken değişirse yeniden yüklemeden uygula (otomatik geçiş yok).
+sdk.onSettings((s, prev) => {
+  if (s.quality === prev.quality) return;
+  Q = qualityProfile(s.quality);
+  gfx.setQuality(Q);
+  cur?.world.setQuality(Q);
+});
+
 // Doğrudan açıldığında: klavye (pad olarak, input.ts) + botlar (geliştirme/deneme).
 if (sdk.standalone) {
   players = params.get('humans') === '0' ? [] : [{ id: KEYBOARD_ID, name: 'Sen', color: '#ff5a36', admin: true }];
@@ -712,6 +724,7 @@ let uiT = 0;
 const tagPos = new THREE.Vector3();
 
 function render(dt: number) {
+  gfx.beginFrame();
   if (!cur) return;
   time += dt;
   if (podium.active) {
@@ -743,6 +756,7 @@ function render(dt: number) {
   const subjects = cars.map((c) => ({ car: c, pos: views.get(c.id)!.root.position }));
   const camMode: CamMode = phase === 'select' || phase === 'standings' ? 'orbit' : phase === 'intro' ? 'intro' : cars.length === 1 ? 'solo' : 'group';
   camera.update(dt, time, camMode, subjects, INTRO_TIME - phaseT);
+  cur.world.update(dt, camera.cam);
   catchUpCheck(dt);
   hud.tick(dt);
   cupTable.tick(dt);
@@ -783,7 +797,7 @@ function render(dt: number) {
     syncTimer = 0.1;
     syncAll();
   }
-  renderer.render(scene, camera.cam);
+  gfx.draw(scene, camera.cam);
 }
 
 function frame(now: number) {
@@ -843,6 +857,10 @@ requestAnimationFrame(frame);
     rollItem,
     scene,
     renderer,
+    gfx,
+    get quality() { return Q.level; },
+    /** Ölçüm için: pist sahnesini bir kez çiz (post dahil). */
+    drawFrame: () => gfx.draw(scene, camera.cam),
     camera,
     startRace,
     goSelect,

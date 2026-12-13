@@ -12,6 +12,9 @@ import { carModel } from './car';
 import { events, type PodiumEntry } from './events';
 import { esc } from './hud';
 import type { Env } from './track';
+import { FOREST } from './env/biomes';
+import { skyDome } from './env/sky';
+import { toon } from './env/toon';
 import { clamp, fmtTime, lerp, smoothstep } from './util';
 
 export type { PodiumEntry };
@@ -42,18 +45,8 @@ const CONFETTI_BURST = 120;
 const CONFETTI_RAIN = 7;
 
 const ACCENT = '#ff5a36';
-const NEUTRAL: Pick<Env, 'skyTop' | 'skyHorizon' | 'fog' | 'shoulder' | 'hemiSky' | 'hemiGround' | 'hemiIntensity' | 'sun' | 'sunIntensity' | 'sunDir'> = {
-  skyTop: 0x4f9be0,
-  skyHorizon: 0xd6ecef,
-  fog: 0xc4dfd9,
-  shoulder: 0x7aa64a,
-  hemiSky: 0xd4ecff,
-  hemiGround: 0x4a6a2c,
-  hemiIntensity: 1.15,
-  sun: 0xfff0d2,
-  sunIntensity: 1.7,
-  sunDir: [0.45, 1, 0.3],
-};
+/** Ortam verilmezse (ör. pistsiz kupa sonu) ılık orman gökyüzü. */
+const NEUTRAL: Env = FOREST;
 
 export class Podium {
   readonly scene = new THREE.Scene();
@@ -69,7 +62,7 @@ export class Podium {
   private hemi: THREE.HemisphereLight;
   private sun: THREE.DirectionalLight;
   private ground: THREE.Mesh;
-  private skyMat: THREE.ShaderMaterial;
+  private sky: THREE.Mesh | null = null;
   private confetti: Confetti;
   private v = new THREE.Vector3();
 
@@ -79,26 +72,13 @@ export class Podium {
     hudRoot.append(this.el);
 
     const s = this.scene;
-    this.skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: { top: { value: new THREE.Color() }, hor: { value: new THREE.Color() } },
-      vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader:
-        'uniform vec3 top; uniform vec3 hor; varying vec3 vP; void main(){ float h = clamp(normalize(vP).y * 2.2, 0.0, 1.0); gl_FragColor = vec4(mix(hor, top, pow(h, 0.7)), 1.0); }',
-    });
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(700, 20, 10), this.skyMat);
-    sky.renderOrder = -1;
-    sky.frustumCulled = false;
-    s.add(sky);
     this.hemi = new THREE.HemisphereLight();
     this.sun = new THREE.DirectionalLight();
     s.add(this.hemi, this.sun);
-    this.ground = new THREE.Mesh(new THREE.CircleGeometry(400, 48).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial());
+    this.ground = new THREE.Mesh(new THREE.CircleGeometry(400, 48).rotateX(-Math.PI / 2), toon());
     s.add(this.ground);
     // Sahne: koyu antrasit disk, kenarında ince mercan halka.
-    const stage = new THREE.Mesh(new THREE.CylinderGeometry(STAGE_R, STAGE_R + 0.4, 0.4, 56).translate(0, 0.2, 0), new THREE.MeshLambertMaterial({ color: 0x26262c }));
+    const stage = new THREE.Mesh(new THREE.CylinderGeometry(STAGE_R, STAGE_R + 0.4, 0.4, 56).translate(0, 0.2, 0), toon({ color: 0x2c2c33 }));
     const ring = new THREE.Mesh(new THREE.RingGeometry(STAGE_R - 0.45, STAGE_R - 0.15, 56).rotateX(-Math.PI / 2).translate(0, 0.41, 0), new THREE.MeshBasicMaterial({ color: ACCENT }));
     s.add(stage, ring, this.blocks);
     this.confetti = new Confetti(CONFETTI);
@@ -119,15 +99,20 @@ export class Podium {
     const env = { ...NEUTRAL, ...opt.env };
     this.scene.background = new THREE.Color(env.fog);
     this.scene.fog = new THREE.Fog(env.fog, 60, 260);
-    (this.skyMat.uniforms.top.value as THREE.Color).setHex(env.skyTop);
-    (this.skyMat.uniforms.hor.value as THREE.Color).setHex(env.skyHorizon);
+    if (this.sky) {
+      this.scene.remove(this.sky);
+      this.sky.geometry.dispose();
+      (this.sky.material as THREE.Material).dispose();
+    }
+    this.sky = skyDome(env, 700);
+    this.scene.add(this.sky);
     this.hemi.color.setHex(env.hemiSky);
     this.hemi.groundColor.setHex(env.hemiGround);
     this.hemi.intensity = env.hemiIntensity;
     this.sun.color.setHex(env.sun);
     this.sun.intensity = env.sunIntensity;
     this.sun.position.set(...env.sunDir).multiplyScalar(50);
-    (this.ground.material as THREE.MeshLambertMaterial).color.setHex(env.shoulder);
+    (this.ground.material as THREE.MeshToonMaterial).color.setHex(env.shoulder);
 
     // Basamaklar ve araçlar (her açılışta yeniden: renkler değişir).
     this.clearBlocks();
@@ -187,6 +172,11 @@ export class Podium {
   private clearBlocks() {
     for (const o of [...this.blocks.children]) {
       this.blocks.remove(o);
+      // Araç modeli: kendi gövde kopyası atılır, paylaşılan tekerlek geometrisi kalır.
+      if (o instanceof THREE.Group)
+        o.traverse((m) => {
+          if (m instanceof THREE.Mesh && !m.geometry.userData.shared) m.geometry.dispose();
+        });
       if (o instanceof THREE.Mesh) {
         o.geometry.dispose();
         for (const m of [o.material].flat()) {

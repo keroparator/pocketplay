@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Track } from './track';
+import { toonVC } from './env/toon';
 
 /** Geometriye düz renk ekler (birleştirme için indekssiz). */
 export function tint(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation): THREE.BufferGeometry {
@@ -44,14 +45,26 @@ export function pineGeo(): THREE.BufferGeometry {
   const c1 = new THREE.ConeGeometry(2.7, 4.4, 7).translate(0, 4.2, 0);
   const c2 = new THREE.ConeGeometry(2.1, 3.6, 7).translate(0, 6.3, 0);
   const c3 = new THREE.ConeGeometry(1.35, 2.8, 7).translate(0, 8.2, 0);
-  return merge([tint(trunk, '#6b4a2e'), tint(c1, '#2f6e3a'), tint(c2, '#357a40'), tint(c3, '#3d8747')]);
+  return merge([tint(trunk, '#7a5434'), tint(c1, '#2f7a3c'), tint(c2, '#3a8a44'), tint(c3, '#47994e')]);
+}
+
+/** Taç köşelerini hafifçe oynat (pamuksu, düzensiz). */
+function puff(g: THREE.BufferGeometry, seed: number) {
+  const p = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const h = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719 + seed) * 43758.5453;
+    const f = 0.88 + (h - Math.floor(h)) * 0.24;
+    p.setXYZ(i, x * f, y * f, z * f);
+  }
+  return g;
 }
 
 export function roundTreeGeo(): THREE.BufferGeometry {
   const trunk = new THREE.CylinderGeometry(0.3, 0.42, 3, 5).translate(0, 1.5, 0);
-  const crown = new THREE.IcosahedronGeometry(2.4, 0).translate(0, 4.6, 0);
-  const crown2 = new THREE.IcosahedronGeometry(1.6, 0).translate(0.9, 5.8, 0.4);
-  return merge([tint(trunk, '#6b4a2e'), tint(crown, '#5c9a3a'), tint(crown2, '#6aa843')]);
+  const crown = puff(new THREE.IcosahedronGeometry(2.4, 0), 7).translate(0, 4.6, 0);
+  const crown2 = puff(new THREE.IcosahedronGeometry(1.6, 0), 9).translate(0.9, 5.8, 0.4);
+  return merge([tint(trunk, '#7a5434'), tint(crown, '#5fae3c'), tint(crown2, '#74c04a')]);
 }
 
 export function bushGeo(): THREE.BufferGeometry {
@@ -93,14 +106,9 @@ export interface Placement {
   color?: THREE.Color;
 }
 
-const flatMat = new Map<string, THREE.Material>();
+/** Paylaşılan düz renkli (vertex color) toon malzeme; örnekli süslerin hepsi bunu kullanır. */
 export function lowMat(key = 'vc'): THREE.Material {
-  let m = flatMat.get(key);
-  if (!m) {
-    m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    flatMat.set(key, m);
-  }
-  return m;
+  return toonVC(key);
 }
 
 export function instanced(geo: THREE.BufferGeometry, items: Placement[], mat = lowMat()): THREE.InstancedMesh {

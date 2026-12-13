@@ -2,14 +2,18 @@
 import * as THREE from 'three';
 import type { Track, TrackDef } from '../track';
 import { blocksView, cactusGeo, instanced, merge, mesaGeo, rockGeo, scatter, tint } from '../props';
+import { DESERT } from '../env/biomes';
+import { lowKeep } from '../env/decor';
+import { toon, toonVC } from '../env/toon';
 import { fbm, rng, smoothstep } from '../util';
 
-const sandA = new THREE.Color('#e2ab6c');
-const sandB = new THREE.Color('#f0c487');
-const sandDark = new THREE.Color('#c98d52');
-const cliff = [new THREE.Color('#b5532e'), new THREE.Color('#cf7142'), new THREE.Color('#9a4426'), new THREE.Color('#d98a52')];
-const crackFloor = new THREE.Color('#6e3420');
-const roadSide = new THREE.Color('#d49a62');
+const G = DESERT.ground;
+const sandA = new THREE.Color(G.a);
+const sandB = new THREE.Color(G.b);
+const sandDark = new THREE.Color(G.dark);
+const cliff = [new THREE.Color(G.rock), new THREE.Color('#d8784a'), new THREE.Color('#a84a2a'), new THREE.Color('#e4925a')];
+const crackFloor = new THREE.Color(G.low);
+const roadSide = new THREE.Color(G.edge);
 
 /** Kanyon bölümleri (kontrol noktası aralıkları). */
 const CANYONS: [number, number][] = [
@@ -62,26 +66,8 @@ export const desert: TrackDef = {
     { kind: 'items', at: 19, off: 20 },
     { kind: 'boost', at: 21, off: 0, d: 0 },
   ],
-  env: {
-    skyTop: 0x3f86d4,
-    skyHorizon: 0xf7d6a4,
-    fog: 0xf0cd98,
-    fogNear: 110,
-    fogFar: 560,
-    sun: 0xffdcaa,
-    sunIntensity: 2.0,
-    sunDir: [-0.5, 0.9, 0.35],
-    hemiSky: 0xffe6c2,
-    hemiGround: 0xa0603a,
-    hemiIntensity: 1.1,
-    road: 0xa8714a,
-    roadDark: 0x7a4a2c,
-    shoulder: 0xd9a46c,
-    wall: 0xb8754a,
-    wallPost: 0x8f4a2c,
-    dust: 0xe4b47e,
-    far: 0xc8875a,
-  },
+  env: DESERT,
+
   terrain(x, z, near, track) {
     const ridge = 1 - Math.abs(fbm(x / 55, z / 55));
     const dunes = (ridge * ridge * 9 - 3) * smoothstep(12, 45, near.dist);
@@ -104,39 +90,40 @@ export const desert: TrackDef = {
     if (slope > 0.5) out.copy(cliff[Math.abs(Math.floor(h / 2.2)) % 4]);
     if (h < near.baseY - 3) out.lerp(crackFloor, smoothstep(-3, -8, h - near.baseY));
   },
-  decorate(track, root, low) {
+  decorate(track, root) {
     const r = rng(23);
-    const k = low ? 0.5 : 1;
-    const cacti = scatter(track, r, Math.round(260 * k), track.wallD + 3, 200, (x, z, nr) => !blocksView(track, nr) && !inCanyon(track, nr.s));
+    const cacti = scatter(track, r, 260, track.wallD + 3, 200, (x, z, nr) => !blocksView(track, nr) && !inCanyon(track, nr.s));
     for (const t of cacti) {
       t.s = 0.7 + r() * 0.6;
       t.ry = r() * 6.3;
     }
-    root.add(instanced(cactusGeo(), cacti));
-    const rocks = scatter(track, r, Math.round(220 * k), track.wallD + 2, 160);
+    const cac = instanced(cactusGeo(), cacti);
+    // Kaktüs sallanmaz; kuru çalı rüzgârda.
+    root.add(lowKeep(cac, 0.5));
+    const rocks = scatter(track, r, 220, track.wallD + 2, 160);
     for (const t of rocks) {
       t.s = 0.6 + r() * 2.6;
       t.ry = r() * 6;
       t.y -= 0.4;
       t.color = new THREE.Color(1, 0.9 + r() * 0.2, 0.85 + r() * 0.2);
     }
-    root.add(instanced(tint(rockGeo(4), '#b0623a'), rocks));
+    root.add(lowKeep(instanced(tint(rockGeo(4), '#c06c40'), rocks), 0.5));
     // Uzakta mesalar (kaya sütunları).
-    const mesas = scatter(track, r, Math.round(46 * k), 70, 260, (x, z, nr) => !blocksView(track, nr));
+    const mesas = scatter(track, r, 46, 70, 260, (x, z, nr) => !blocksView(track, nr));
     for (const t of mesas) {
       t.s = 9 + r() * 14;
       t.sy = 1.2 + r() * 1.8;
       t.ry = r() * 6;
       t.y -= 2;
     }
-    root.add(instanced(mesaGeo(), mesas));
+    root.add(lowKeep(instanced(mesaGeo(), mesas), 0.7));
     // Kuru çalı.
-    const shrubs = scatter(track, r, Math.round(200 * k), track.wallD + 1.5, 70);
+    const shrubs = scatter(track, r, 200, track.wallD + 1.5, 70);
     for (const t of shrubs) {
       t.s = 0.35 + r() * 0.4;
       t.ry = r() * 6;
     }
-    root.add(instanced(tint(rockGeo(2).scale(1.2, 1.1, 1.2).translate(0, 0.5, 0), '#8f8a4a'), shrubs));
+    root.add(lowKeep(instanced(tint(rockGeo(2).scale(1.2, 1.1, 1.2).translate(0, 0.5, 0), '#a39a50'), shrubs, toonVC('vc', 'grass')), 0.5));
 
     // Kaya kemeri: kanyonun içinde yolun üstünden geçer.
     const archS = track.sOf(8, 0);
@@ -147,8 +134,9 @@ export const desert: TrackDef = {
         tint(new THREE.TorusGeometry(span, 2.6, 5, 14, Math.PI), '#b5532e'),
         tint(new THREE.TorusGeometry(span + 1.2, 1.4, 4, 12, Math.PI).translate(0, 0.6, 0.8), '#cf7142'),
       ]),
-      new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
+      toon({ vertexColors: true, flat: true }),
     );
+    arch.castShadow = true;
     arch.scale.set(1, 1.25, 1);
     arch.position.set(p.x, p.base - 1.5, p.z);
     // Torus xy düzleminde; kemer pist teğetine dik dursun.

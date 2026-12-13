@@ -8,6 +8,7 @@ import { connectScreen, type GamePlayer } from '@pocketplay/sdk';
 import { PLAYER_COLORS } from '@pocketplay/protocol';
 import type { ItemKind, PadState, RacePhase, ScreenMsg, TrackInfo } from '../protocol';
 import { Track, type TrackDef } from './track';
+import { city } from './tracks/city';
 import { forest } from './tracks/forest';
 import { desert } from './tracks/desert';
 import { buildWorld, type World } from './world';
@@ -37,7 +38,9 @@ const params = new URLSearchParams(location.search);
 const sdk = connectScreen();
 /** Grafik kalitesi: platform ayarı (SDK), doğrudan açılışta ?quality=low. Oyun içinde değişirse uygulanır. */
 let Q: Quality = qualityProfile(sdk.settings().quality);
-const DEFS: TrackDef[] = [forest, desert];
+/** Pist listesi (menü sırası). Paket 9: şehir yeni; orman (`forest` kimliğini yeni orman alacak) ve karlı sonra,
+ *  eski Çam Vadisi/Kızıl Kanyon en sonunda kalkacak. Kupa yarış sayısı min(3, pist sayısı). */
+const DEFS: TrackDef[] = [city, forest, desert];
 const TRACKS: TrackInfo[] = DEFS.map((d) => d.info);
 const COUNTDOWN = 3;
 const FINISH_GRACE = 20;
@@ -147,7 +150,8 @@ let results: { id: string; name: string; color: string; place: number; time: num
 const eventLog: { type: RaceEventName; t: number; data: unknown }[] = [];
 events.onAny((type, data) => {
   eventLog.push({ type, t: Math.round(raceTime * 100) / 100, data });
-  if (eventLog.length > 200) eventLog.shift();
+  // 3 yarışlık 8 araçlı kupa ~300 olay üretir; kupa başı olayı düşmesin diye geniş tutulur.
+  if (eventLog.length > 1000) eventLog.shift();
 });
 const carById = (id: string) => cars.find((c) => c.id === id);
 const adminId = () => (players.find((p) => p.admin) ?? players[0])?.id;

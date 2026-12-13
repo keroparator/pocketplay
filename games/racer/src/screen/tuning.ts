@@ -53,6 +53,8 @@ export const ITEM_NO_ROCKET_TIME = 20;
 // ---------------------------------------------------------------- botlar
 /** Bu eğriliğin (1/m) üstündeki virajda bot drift eder. Tahmin. */
 export const BOT_DRIFT_K = 0.02;
+/** Bot drifte ancak bu hızın üstünde ve boost sürmüyorken başlar; geri konduktan sonra yavaş drift döngüsünü (art arda geri getirme) önler. */
+export const BOT_DRIFT_START_V = 18;
 
 // ---------------------------------------------------------------- zemin bölgeleri (Paket 9; track.ts `Zone`)
 // Hız şeridi ayrı sabit almaz: girişte bir kez standart boost (`giveBoost(c, 'pad')`).

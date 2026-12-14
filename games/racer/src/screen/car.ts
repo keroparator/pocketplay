@@ -448,11 +448,11 @@ const FLAME_MID = 0xff9a1c;
 const FLAME_CORE = 0xfff0a0;
 /**
  * Alev ve iz ölçüsü tek yerden (m, rad). Güç farkı (ör. zayıf rüzgâr tüneli boostu) için
- * `boostLook` araç başına ölçek döndürür (ör. 0,8); şimdilik her boost aynı görünür.
+ * `boostLook` araç başına ölçek döndürür: rüzgâr tüneli boostu (+%15, diğerleri +%30) daha küçük alevle görünür.
  */
 export const BOOST_LOOK = { len: 4.2, width: 0.52, tilt: -0.08, trailW: 1.05 };
-function boostLook(_c: Car) {
-  return 1;
+function boostLook(c: Car) {
+  return c.boostMul < 1.2 ? 0.75 : 1;
 }
 /** Başlangıç "pof"u (halka + parlama + alevin bir an büyümesi + burun kalkışı) süresi, sn. */
 const POP_TIME = 0.36;

@@ -43,7 +43,10 @@ let Q: Quality = qualityProfile(sdk.settings().quality);
 const DEFS: TrackDef[] = [city, forest, snow];
 const TRACKS: TrackInfo[] = DEFS.map((d) => d.info);
 const COUNTDOWN = 3;
-const FINISH_GRACE = 20;
+/** İlk bitirenden sonra herkes (botlar dahil) beklenir; bu süre yalnız güvenlik ağı (telefonu bırakan,
+ *  takılan oyuncu). Önceden 20 sn ve yalnız insanlar bekleniyordu: tek insan botlarla oynarken o bitirince
+ *  yarış botlar çizgiye varmadan kapanıyordu (Kerem, 15 Aralık 2026). */
+const FINISH_GRACE = 60;
 /** Yarış bitince kürsüye geçmeden önce kısa bekleme (son bitiren kendi bitişini görsün). */
 const END_HOLD = 1.5;
 const RESULTS_TIME = 25;
@@ -606,9 +609,7 @@ function step(dt: number) {
     }
   }
   rank();
-  const humans = cars.filter((c) => !c.bot);
-  const base = humans.length ? humans : cars;
-  if (endAt == null && (base.every((c) => c.finished != null) || (firstFinish != null && raceTime - firstFinish > FINISH_GRACE))) endAt = raceTime + END_HOLD;
+  if (endAt == null && (cars.every((c) => c.finished != null) || (firstFinish != null && raceTime - firstFinish > FINISH_GRACE))) endAt = raceTime + END_HOLD;
   if (endAt != null && raceTime >= endAt) endRace();
 }
 

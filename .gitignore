@@ -4,3 +4,10 @@ apps/platform/public/games/
 .wrangler/
 .dev.vars
 *.log
+
+# Ajan talimatları ve proje notları (yalnız yerelde)
+CLAUDE.md
+AGENTS.md
+notes.md
+docs/gelistirme.md
+docs/arastirma/

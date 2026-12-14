@@ -19,5 +19,3 @@ Oyunu tek başına denemek: `npm run dev` açıkken `http://localhost:5173/games
 | `apps/platform` | Ana ekran (`index.html`) ve kumanda (`play.html`) |
 | `games/racer` | Roket Ralli — ayrı derlenen oyun |
 | `services/signal` | Cloudflare Worker + Durable Object: eşleştirme, aktarım, statik dosyalar |
-
-Kararlar ve notlar: `notes.md`.

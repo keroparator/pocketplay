@@ -3,7 +3,7 @@
 // MechFx: drift kıvılcımı, rüzgâr çizgileri, boost patlaması, toz ve su sıçraması (araç durumundan).
 import * as THREE from 'three';
 import type { Car } from './physics';
-import { DRAFT_TIME, DRIFT_CHARGE } from './tuning';
+import { DRAFT_TIME } from './tuning';
 import { EXHAUSTS, REAR_CONTACTS } from './car';
 
 const MAX = 1200;
@@ -284,8 +284,10 @@ export class Sparks {
 }
 
 // ------------------------------------------------------------------ mekanik efektleri
-/** Boost rengi: alev (car.ts), boost patlaması ve dolmuş drift kıvılcımı aynı renk ("şimdi bırakırsam boost"). */
-export const BOOST_COLOR = 0x7ff3ff;
+/** Boost rengi (kırmızı-turuncu; tek kaynak car.ts: alev, iz, pof halkası). Başka kullanan için buradan da verilir. */
+export { BOOST_COLOR } from './car';
+/** Boost patlamasının sıcak kıvılcımları (alevin orta bandı). */
+const BOOST_SPARK = 0xffa62a;
 const SPARK_COLOR = 0xff8a2a;
 const WIND_MAX = 96;
 const WIND_LIFE = 0.32;
@@ -315,6 +317,7 @@ export class MechFx {
   private side = new THREE.Vector3();
   private dark = new THREE.Color();
   private dry = new WeakMap<Car, boolean>();
+  private hsl = { h: 0, s: 0, l: 0 };
 
   constructor(private particles: Particles) {
     this.wind = new THREE.InstancedMesh(
@@ -331,26 +334,24 @@ export class MechFx {
     const P = this.particles;
     for (const c of cars) {
       const r = root(c);
-      // Boost başlangıcı: her kaynakta aynı patlama (egzozlardan boost renginde halka + parıltı).
+      // Boost başlangıcı: her kaynakta aynı. Halka, parlama ve burun kalkışı car.ts'te (pof); burada
+      // egzozlardan sıcak kıvılcımlar.
       if (c.boostSeq !== (this.seen.get(c) ?? 0)) {
         this.seen.set(c, c.boostSeq);
         if (r.visible) {
           for (const e of EXHAUSTS) {
             this.v.set(...e).applyMatrix4(r.matrix);
-            P.burst(this.v, BOOST_COLOR, 8, 7, 0.75, 0.55, 0.6, 2);
+            P.sparkBurst(this.v, BOOST_SPARK, Math.round(12 * P.rate), 12, 0.7);
           }
-          P.burst(r.position, BOOST_COLOR, 8, 9, 1.1, 0.5, 0.4);
         }
       }
       if (!r.visible || c.respawn > 0) continue;
       this.fwd.set(1, 0, 0).applyQuaternion(r.quaternion);
       this.side.set(0, 0, 1).applyQuaternion(r.quaternion);
       const p = r.position;
-      // Drift kıvılcımı: arka tekerlek temasından keskin çizgiler; DRIFT_CHARGE dolunca yoğun ve
-      // boost renginde (tek eşik: "şimdi bırakırsam boost").
+      // Drift kıvılcımı: arka tekerlek temasından keskin çizgiler, tek görünüm (drift boost vermez).
       if (c.drift && !c.air) {
-        const ready = c.driftT >= DRIFT_CHARGE;
-        const n = Math.floor((ready ? 150 : 55) * P.rate * dt + Math.random());
+        const n = Math.floor(55 * P.rate * dt + Math.random());
         for (let k = 0; k < n; k++) {
           const w = REAR_CONTACTS[k % 2];
           const sgn = Math.sign(w[2]);
@@ -359,13 +360,8 @@ export class MechFx {
           P.sparks.emit(
             p.x + this.fwd.x * w[0] + this.side.x * w[2], p.y + 0.12, p.z + this.fwd.z * w[0] + this.side.z * w[2],
             -this.fwd.x * back + this.side.x * out + (Math.random() - 0.5) * 2, 3 + Math.random() * 5, -this.fwd.z * back + this.side.z * out + (Math.random() - 0.5) * 2,
-            ready ? BOOST_COLOR : SPARK_COLOR, (ready ? 0.36 : 0.26) + Math.random() * 0.14, ready ? 1.9 : 1.7,
+            SPARK_COLOR, 0.26 + Math.random() * 0.14, 1.7,
           );
-        }
-        // Dolunca tekerlek başında küçük yıldız parıltıları.
-        if (ready && Math.random() < 14 * dt) {
-          const w = REAR_CONTACTS[Math.random() < 0.5 ? 0 : 1];
-          P.emit(p.x + this.fwd.x * w[0] + this.side.x * w[2], p.y + 0.35, p.z + this.fwd.z * w[0] + this.side.z * w[2], 0, 1, 0, BOOST_COLOR, 0.9, 0.18, { kind: 2, alpha: 1, grow: 0.5, hdr: 1.8 });
         }
       }
       // Rüzgâr çizgileri: tünel doldukça sıklaşır ve uzar.
@@ -413,10 +409,16 @@ export class MechFx {
   /**
    * Zemin efektleri: yerdeki hızlı araçların arkasından iki tonlu toz (driftte yoğun), suya
    * girişte sıçrama. waterAt: dünyanın su yüzeyi sorgusu.
+   *
+   * Toz küçük, kısa ömürlü ve yere yakın. Asfaltta (biyomun toz rengi gri: düşük doygunluk, kar
+   * kadar açık değil) düz sürüşte toz yok, yalnız driftte seyrek küçük lastik dumanı; toprak ve
+   * karda düz sürüşte de hafif toz. Çamur/buz ayrı.
    */
   surface(dt: number, cars: Car[], root: (c: Car) => THREE.Object3D, dust: number, waterAt: (x: number, z: number) => number | null) {
     const P = this.particles;
     const dark = this.dark.setHex(dust).multiplyScalar(0.8).getHex();
+    const hsl = this.dark.setHex(dust).getHSL(this.hsl);
+    const paved = hsl.s < 0.15 && hsl.l < 0.9;
     for (const c of cars) {
       const r = root(c);
       const p = r.position;
@@ -428,11 +430,13 @@ export class MechFx {
       if (c.air || c.respawn > 0 || Math.abs(c.v) < 9 || !r.visible) continue;
       // Çamurda koyu kahve sıçrama, buzda kayarken beyaz kar tozu; ikisi de yoğun.
       const mud = c.ground === 'mud', ice = c.ground === 'ice' && Math.abs(c.beta - c.psi) > 0.12;
-      const drift = c.drift || mud || ice;
-      if (Math.random() < (drift ? 0.9 : 0.35) * P.rate * dt * 60) {
+      const loose = mud || ice;
+      const rate = loose ? 0.9 : c.drift ? (paved ? 0.25 : 0.6) : paved ? 0 : 0.2;
+      if (Math.random() < rate * P.rate * dt * 60) {
         const yaw = Math.atan2(c.pos.z - c.prevPos.z, c.pos.x - c.prevPos.x);
         const col = mud ? (Math.random() < 0.5 ? 0x5a3c22 : 0x7a5634) : ice ? 0xf4fbff : Math.random() < 0.5 ? dust : dark;
-        P.emit(p.x - Math.cos(yaw) * 1.9 + (Math.random() - 0.5), p.y + 0.35, p.z - Math.sin(yaw) * 1.9 + (Math.random() - 0.5), (Math.random() - 0.5) * 2, 0.8 + Math.random(), (Math.random() - 0.5) * 2, col, drift ? 0.95 : 0.65, 0.65, { grow: 2.4, drag: 1.5, alpha: 0.6 });
+        const big = loose || (c.drift && !paved);
+        P.emit(p.x - Math.cos(yaw) * 1.9 + (Math.random() - 0.5), p.y + 0.18, p.z - Math.sin(yaw) * 1.9 + (Math.random() - 0.5), (Math.random() - 0.5) * 1.6, 0.3 + Math.random() * 0.5, (Math.random() - 0.5) * 1.6, col, big ? 0.7 : 0.45, big ? 0.5 : 0.35, { grow: 1.8, drag: 2, alpha: paved ? 0.4 : 0.55 });
       }
     }
   }

@@ -812,8 +812,8 @@ function render(dt: number) {
 
   // İsim etiketleri her karede; tablo ve harita 10 Hz.
   const W = innerWidth, H = innerHeight;
-  // Açılış turunda etiketler yalnız araç tanıtımı ve gridde.
-  const showTags = phase === 'countdown' || phase === 'race' || (phase === 'intro' && introIdx >= 2);
+  // Etiketler yalnız araç tanıtımı ve gridde (kim hangi renk); yarışta araçları kapatmasın diye yok.
+  const showTags = phase === 'countdown' || (phase === 'intro' && introIdx >= 2);
   hud.setTags(
     cars.map((c) => {
       const v = views.get(c.id)!;

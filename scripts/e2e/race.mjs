@@ -46,6 +46,7 @@ export async function runRace(browser, base, { cars = 8, track = 'forest' } = {}
       cutIn: m.cutIn,
       cutOut: m.cutOut,
       cutDrift: m.cutDrift,
+      cutVy: m.cutVy,
       onBranch: R.cars.filter((c) => c.br >= 0).length,
       // Bitiren her aracın ilerlemesi tam 3 tur (kestirme tur atlatmaz ya da eksiltmez).
       lapsOk: R.cars.every((c) => c.finished == null || (c.dist >= R.track.L * R.tuning.LAPS && c.dist < R.track.L * (R.tuning.LAPS + 0.5))),
@@ -57,8 +58,12 @@ export async function runRace(browser, base, { cars = 8, track = 'forest' } = {}
     const moved = r.stats.catchups + r.stats.falls;
     check(z.cutIn > 0 && z.cutOut + moved >= z.cutIn - z.onBranch, `kestirme kullanıldı (${z.cutIn} giriş, ${z.cutOut} çıkış)`, `geri getirme+düşme ${moved}, kestirmede ${z.onBranch}`);
     check(z.cutDrift < 1, 'kestirmeden çıkışta ilerleme ana pistle tutarlı', `sapma ${z.cutDrift.toFixed(2)} m`);
+    // D11: ağızda yol değişimi aracı zıplatmasın (önceden çıkışta 25 m/s'ye kadar yukarı hız).
+    check(z.cutVy < 3, `kestirme ağzında zıplama yok (yol değişiminden sonra en büyük yukarı hız ${z.cutVy.toFixed(1)} m/s)`);
   }
   check(z.lapsOk, 'bitirenlerin ilerlemesi 3 tur');
+  // Botlar duvara yapışıp art arda gruba geri getirilmesin (önceki ölçümler 0–4; döngüde onlarca).
+  check(r.stats.catchups <= cars, `gruba geri getirme makul (${r.stats.catchups})`);
   log(
     `  · yarış ${r.time.toFixed(1)} sn (simülasyon ${sim} sn, gerçek ${((Date.now() - t0) / 1000).toFixed(1)} sn) · ` +
       Object.entries(r.stats)
@@ -310,6 +315,137 @@ export async function runCup(browser, base, { cars = 8, shots = false } = {}) {
     await sleep(500);
     await shot(page, `cup-podium-${cars}-1920`);
   }
+  check(errors.length === 0, 'sayfa hatası yok', errors.slice(0, 5).join(' | '));
+  await page.context().close();
+}
+
+/**
+ * Drift ve zıplatan kutu (15 Aralık 2026, plan.md D1–D6, D10). Girdi `__racer.drive` ile zorlanır (yalnız
+ * verilen alanlar; diğerleri bot sürüşü), simülasyon çizimsiz adım adım.
+ * - Drift: yön + B tıkı başlatır, B bırakılınca sürer, yön bırakınca / ters yöne basınca / B'ye yeniden basınca
+ *   biter (yeniden basışta düz fren); önce B sonra yön drift değil; drift boost vermez.
+ * - Zıplatan kutu: üstünden geçen havalanır ve ≤1,5 sn sersemler, ardından dokunulmaz; kalkan korur (tükenir);
+ *   A ile bırakılan kutu arkaya düşer ve bırakanı zıplatmaz.
+ */
+export async function runMech(browser, base, track = 'forest') {
+  log(`\n[mekanik] drift girişi ve zıplatan kutu · ${track}`);
+  const errors = [];
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  watchErrors(page, 'mekanik', errors);
+  await page.goto(`${base}/games/racer/screen.html?auto=1&humans=0&bots=2&track=${track}&intro=0`);
+  await waitFor(() => page.evaluate(() => ['countdown', 'race'].includes(window.__racer?.phase)), 'yarış açılışı', 30_000);
+  const r = await page.evaluate(() => {
+    const R = window.__racer;
+    R.paused = true;
+    while (R.phase !== 'race') R.simulate(0.1);
+    const [a, b] = R.cars;
+    const out = {};
+    // Rakip (b) oyundan çıkar (bitirmiş + hep "yeniden konuyor": çarpışma, rüzgâr tüneli, geri getirme yok; kutuların
+    // sahibi olarak kalır). Test aracı (a) kutu almasın, eşya kullanmasın (elinde bekleyen kalkan, süre çok uzak).
+    b.finished = 0;
+    b.respawn = 1e9;
+    const hold = () => {
+      a.item = 'shield';
+      a.itemT = 1e9;
+    };
+    hold();
+    const run = (inp, sec) => {
+      R.drive(a.id, inp);
+      R.simulate(sec);
+    };
+    const speedUp = () => {
+      run({ b: false }, 2.5);
+      return a.v > R.tuning.DRIFT_MIN_SPEED + 2 && !a.drift;
+    };
+    // Yalnız a yarışta: aldığı her boost hız şeridinden olmalı (şehirde şerit var), driftten değil.
+    const seq0 = a.boostSeq, pad0 = R.mech.boosts.pad;
+    out.ready = speedUp();
+    run({ s: 1, b: false }, 0.1);
+    out.dirOnly = a.drift;
+    run({ s: 1, b: true }, 0.05);
+    out.tapStart = a.drift && a.driftDir === 1;
+    run({ s: 1, b: false }, 0.4);
+    out.holdAfterRelease = a.drift;
+    run({ s: 0, b: false }, 0.05);
+    out.endOnRelease = !a.drift;
+    out.ready2 = speedUp();
+    run({ s: -1, b: true }, 0.05);
+    run({ s: -1, b: false }, 0.2);
+    out.leftStart = a.drift && a.driftDir === -1;
+    run({ s: 1, b: false }, 0.05);
+    out.endOnOpposite = !a.drift;
+    out.ready3 = speedUp();
+    run({ s: 1, b: true }, 0.05);
+    run({ s: 1, b: false }, 0.2);
+    const v1 = a.v;
+    run({ s: 1, b: true }, 0.2);
+    out.endOnRetap = !a.drift;
+    out.retapBrakes = v1 - a.v > 4; // 0,2 sn tam fren ~6,8 m/s; driftte ~0,7
+    out.ready4 = speedUp();
+    run({ s: 0, b: true }, 0.1);
+    run({ s: 1, b: true }, 0.3);
+    out.brakeThenDir = !a.drift;
+    run({ b: false }, 0.5);
+    out.noBoost = a.boostSeq - seq0 === R.mech.boosts.pad - pad0;
+    out.drifts = R.mech.drifts;
+
+    // --- zıplatan kutu: önüne kutu, düz sür.
+    speedUp();
+    a.shield = 0;
+    const h0 = R.mech.springs.hit;
+    R.springAhead(a.id, 6);
+    let maxH = 0, maxStun = 0, hitAt = -1, immuneSeen = false, t = 0;
+    for (; t < 4; t += 1 / 60) {
+      // Kutuya kadar düz (bot kaçınmasın), sonra bot sürüşü (duvara gitmesin).
+      R.drive(a.id, t < 0.5 ? { s: 0, b: false } : { b: false });
+      R.simulate(1 / 60);
+      const h = a.y - R.track.path(a.br).roadY(a.s, a.d);
+      maxH = Math.max(maxH, h);
+      maxStun = Math.max(maxStun, a.stun);
+      if (hitAt < 0 && R.mech.springs.hit > h0) hitAt = t;
+      if (hitAt >= 0 && a.stun <= 0 && a.immune > 0) immuneSeen = true;
+    }
+    out.springHit = R.mech.springs.hit === h0 + 1;
+    out.springDbg = { v: a.v, d: a.d, br: a.br, hits: R.mech.springs.hit - h0, left: R.springs.length, drops: R.mech.springs.drop };
+    out.springH = maxH;
+    out.springStun = maxStun;
+    out.immune = immuneSeen;
+    out.springGone = R.springs.length === 0;
+    // Kalkan korur.
+    speedUp();
+    a.shield = 3;
+    const bl0 = R.mech.springs.block, h1 = R.mech.springs.hit;
+    R.springAhead(a.id, 6);
+    run({ s: 0, b: false }, 0.5);
+    run({ b: false }, 1);
+    out.shieldBlock = R.mech.springs.block === bl0 + 1 && R.mech.springs.hit === h1 && a.shield === 0 && a.stun <= 0;
+    // A ile bırakma: kutu arkada, bırakanı zıplatmaz.
+    speedUp();
+    a.item = 'spring';
+    const d0 = R.mech.springs.drop, h2 = R.mech.springs.hit;
+    R.useItem(a.id);
+    hold();
+    const sp = R.springs.at(-1);
+    const back = sp ? (((a.dist - sp.ms) % R.track.L) + R.track.L) % R.track.L : -1;
+    out.dropBehind = R.mech.springs.drop === d0 + 1 && !!sp && sp.owner === a && back > 1 && back < 6;
+    R.drive(a.id, { b: false });
+    R.simulate(1.5);
+    out.ownSafe = R.mech.springs.hit === h2;
+    R.drive(a.id, null);
+    return out;
+  });
+  check(r.ready && r.ready2 && r.ready3 && r.ready4, 'test aracı drift hızında');
+  check(!r.dirOnly && r.tapStart, 'drift: yön basılıyken B tıkı başlatır (yalnız yön başlatmaz)');
+  check(r.holdAfterRelease, 'drift: B bırakılınca sürer');
+  check(r.endOnRelease, 'drift: yön bırakılınca biter');
+  check(r.leftStart && r.endOnOpposite, 'drift: sola da başlar, ters yöne basınca biter');
+  check(r.endOnRetap && r.retapBrakes, 'drift: B\'ye yeniden basınca biter, B basılıyken düz fren');
+  check(r.brakeThenDir, 'drift: önce B sonra yön → fren, drift değil');
+  check(r.noBoost, 'drift boost vermez', JSON.stringify(r));
+  check(r.springHit && r.springH > 1.2 && r.springStun > 0 && r.springStun <= 1.5, `zıplatan kutu: araç havalanır (${r.springH.toFixed(1)} m), sersemleme ≤1,5 sn (${r.springStun.toFixed(2)})`, JSON.stringify(r.springDbg));
+  check(r.immune && r.springGone, 'zıplatan kutu: sersemleme sonrası dokunulmazlık, çarpan kutu yok olur');
+  check(r.shieldBlock, 'zıplatan kutu: kalkan korur (kalkan tükenir, sersemleme yok)');
+  check(r.dropBehind && r.ownSafe, 'zıplatan kutu: A ile arkaya bırakılır, bırakanı zıplatmaz');
   check(errors.length === 0, 'sayfa hatası yok', errors.slice(0, 5).join(' | '));
   await page.context().close();
 }

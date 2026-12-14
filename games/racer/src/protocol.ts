@@ -2,8 +2,8 @@
 // çizer (ortak kumanda); ekran bu durumdan pad düzenini (sürüşte ← / →, menüde 8 yön) ve
 // titreşimi üretir (screen/input.ts). Girdi: ←→ direksiyon, B fren, A eşya; menüde yön + A.
 
-/** Eşya kutusundan çıkabilecekler. */
-export type ItemKind = 'rocket' | 'shield' | 'turbo';
+/** Eşya kutusundan çıkabilecekler (`spring`: zıplatan kutu, arkaya bırakılır; 15 Aralık 2026). */
+export type ItemKind = 'rocket' | 'shield' | 'turbo' | 'spring';
 
 export interface TrackInfo {
   id: string;
@@ -50,7 +50,7 @@ export interface PadState {
 /** Oyuncuya özel tek seferlik olaylar (telefonda titreşime dönüşür); `st` kullanılmıyor. */
 export interface ScreenMsg {
   st?: PadState;
-  /** Roket isabet etti. */
+  /** Roket ya da zıplatan kutu isabet etti. */
   hit?: 1;
   /** Eşya kutusu alındı. */
   got?: ItemKind;

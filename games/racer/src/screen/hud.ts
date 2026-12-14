@@ -11,6 +11,9 @@ export const ICONS: Record<ItemKind, string> = {
   shield:
     '<svg viewBox="0 0 24 24"><path fill="#4cc3ff" d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path fill="#c9f1ff" d="M12 5l5 2v4c0 3.4-2.2 6.2-5 7.6z"/></svg>',
   turbo: '<svg viewBox="0 0 24 24"><path fill="#ffc933" d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg>',
+  // Zıplatan kutu: sarı-siyah ikaz çizgili taban, sarmal yay, mercan tabla ve yukarı ok.
+  spring:
+    '<svg viewBox="0 0 24 24"><rect x="3" y="16" width="18" height="6" rx="1" fill="#ffc933"/><path fill="#1c1c20" d="M5 22l5-6h3l-5 6zM12 22l5-6h3l-5 6z"/><path fill="none" stroke="#f4f4f5" stroke-width="1.8" stroke-linejoin="round" d="M8 16l8-1.5-8-1.5 8-1.5-8-1.5 8-1.5"/><rect x="4" y="5" width="16" height="3.5" rx="1" fill="#ff5a36"/><path fill="#f4f4f5" d="M12 0.6l4.2 3.6H7.8z"/></svg>',
 };
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);

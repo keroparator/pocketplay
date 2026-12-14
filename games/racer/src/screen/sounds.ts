@@ -1,7 +1,7 @@
 // Roket Ralli ses tarifleri. Dosya yok: her ses osilatör/gürültü/zarf ile çalışma anında bir kez
 // çizilir (`@pocketplay/sdk/audio`, OfflineAudioContext) ve önbellekte kalır. Kaynak/lisans: ../../SOUNDS.md.
 // Aynı olay hep aynı ses; ses düzeyleri çalarken (audio.ts) ayarlanır, burada tepe normalleştirilir.
-import { hat, kick, midi, noise, noiseBuffer, snare, tone, type SoundDef } from '@pocketplay/sdk/audio';
+import { envelope, hat, kick, midi, noise, noiseBuffer, snare, tone, type SoundDef } from '@pocketplay/sdk/audio';
 
 const tri = 'triangle' as const;
 const sq = 'square' as const;
@@ -96,7 +96,7 @@ export const RACE_SOUNDS: Record<string, SoundDef> = {
   },
 
   // ---------------------------------------------------------------- yarış olayları
-  /** Boost: her kaynakta aynı (drift, rüzgâr tüneli, hız şeridi, turbo, gruba dönüş). Yükselen hışırtı. */
+  /** Boost: her kaynakta aynı (rüzgâr tüneli, hız şeridi, turbo, gruba dönüş). Yükselen hışırtı. */
   boost: {
     dur: 0.55,
     render(ctx, out) {
@@ -111,14 +111,6 @@ export const RACE_SOUNDS: Record<string, SoundDef> = {
     render(ctx, out) {
       tone(ctx, out, 0, { type: sq, f: 600, to: 2400, dur: 0.14, peak: 0.35, lp: 4000 });
       tone(ctx, out, 0.06, { type: sq, f: 800, to: 3200, dur: 0.14, peak: 0.25, lp: 4000 });
-    },
-  },
-  /** Drift boostu doldu (tek eşik, kıvılcımın renk değiştirdiği an): yumuşak "ting". */
-  driftReady: {
-    dur: 0.16,
-    render(ctx, out) {
-      tone(ctx, out, 0, { f: 1568, dur: 0.15, peak: 0.5, a: 0.002 });
-      tone(ctx, out, 0, { f: 3136, dur: 0.08, peak: 0.12, a: 0.002 });
     },
   },
   /** Eşya kutusu alındı: yükselen arpej. */
@@ -166,6 +158,41 @@ export const RACE_SOUNDS: Record<string, SoundDef> = {
       ] as const)
         tone(ctx, out, 0, { f, dur: 0.7, a: 0.001, peak: p });
       noise(ctx, out, 0, { dur: 0.08, a: 0.001, peak: 0.5, filter: 'highpass', f: 3000 });
+    },
+  },
+  /** Zıplatan kutu bırakıldı: yere tok düşüş + kısa yay gıcırtısı. */
+  springDrop: {
+    dur: 0.3,
+    render(ctx, out) {
+      tone(ctx, out, 0, { f: 190, to: 70, dur: 0.18, a: 0.002, peak: 0.8 });
+      noise(ctx, out, 0, { dur: 0.06, a: 0.001, peak: 0.35, filter: 'lowpass', f: 900 });
+      tone(ctx, out, 0.05, { type: tri, f: 700, to: 1250, dur: 0.16, peak: 0.22 });
+    },
+  },
+  /** Zıplatan kutu isabeti: komik "boing" (yükselen, titreyen yay) + tok vuruş. */
+  springHit: {
+    dur: 0.7,
+    render(ctx, out) {
+      const o = ctx.createOscillator();
+      o.type = tri;
+      o.frequency.setValueAtTime(130, 0);
+      o.frequency.exponentialRampToValueAtTime(520, 0.3);
+      o.frequency.exponentialRampToValueAtTime(400, 0.65);
+      // Yay titreşimi: frekansa 16 Hz'lik, sönen sallantı.
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 16;
+      const lg = ctx.createGain();
+      lg.gain.setValueAtTime(70, 0);
+      lg.gain.exponentialRampToValueAtTime(5, 0.65);
+      lfo.connect(lg).connect(o.frequency);
+      const g = ctx.createGain();
+      envelope(g.gain, 0, 0.65, 0.75, 0.004, 0.12);
+      o.connect(g).connect(out);
+      o.start(0);
+      lfo.start(0);
+      o.stop(0.68);
+      lfo.stop(0.68);
+      kick(ctx, out, 0, 0.6);
     },
   },
   /** Oyun menüsünde seçim değişti. */
@@ -310,4 +337,4 @@ export const RACE_SOUNDS: Record<string, SoundDef> = {
 };
 
 /** Çizim sırası: önce kısa ve sık olaylar, sonra döngüler, en son müzik. */
-export const SOUND_ORDER = ['count', 'go', 'boost', 'itemGot', 'rocketFire', 'rocketHit', 'shield', 'shieldBlock', 'driftReady', 'pad', 'tick', 'engine', 'skid'];
+export const SOUND_ORDER = ['count', 'go', 'boost', 'itemGot', 'rocketFire', 'rocketHit', 'shield', 'shieldBlock', 'springDrop', 'springHit', 'pad', 'tick', 'engine', 'skid'];

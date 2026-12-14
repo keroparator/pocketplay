@@ -4,7 +4,7 @@
 // ses çalmaz: platform ana ekrandaki tıklamayı SDK ile bildirir (`onAudioUnlock`).
 //
 // Bağlantı: sunum anları events.ts'ten (`events.on`), sürekli sesler ve araç başı değişimler
-// (boostSeq, drift, hız şeridi) her karede `frame(dt)` ile oyun durumundan okunur.
+// (boostSeq, drift kayması, hız şeridi) her karede `frame(dt)` ile oyun durumundan okunur.
 //
 //   const sfx = createRaceAudio(sdk, () => ({ phase, paused, cars, menuKey }));
 //   sfx.frame(dt);                       // her çizim karesinde
@@ -13,7 +13,6 @@ import { SoundBank, type PlayOpts } from '@pocketplay/sdk/audio';
 import type { ScreenGame } from '@pocketplay/sdk';
 import { events } from './events';
 import { BOOST_SPEED, type Car } from './physics';
-import { DRIFT_CHARGE } from './tuning';
 import { RACE_SOUNDS, SOUND_ORDER } from './sounds';
 
 export type Surface = 'mud' | 'ice' | 'pad';
@@ -47,7 +46,7 @@ export function createRaceAudio(sdk: ScreenGame, view: () => AudioView) {
   let music: ReturnType<SoundBank['loop']>;
   const surfaces = { mud: 0, ice: 0 };
   /** Araç başı son görülen değerler (kare kare değişim). */
-  const seen = new Map<string, { boost: number; pad: boolean; driftT: number }>();
+  const seen = new Map<string, { boost: number; pad: boolean }>();
   let lastMenuKey = '';
   let lastPhase = '';
 
@@ -82,9 +81,11 @@ export function createRaceAudio(sdk: ScreenGame, view: () => AudioView) {
     if (e.action === 'got') playFor(e.id, 'itemGot', { gap: 0.08, gain: 0.7 });
     else if (e.kind === 'rocket') playFor(e.id, 'rocketFire', { gain: 0.8 });
     else if (e.kind === 'shield') playFor(e.id, 'shield', { gain: 0.8 });
-    // turbo: boost sesi (boostSeq) yeter; ayrı ses yok (tek boost).
+    else if (e.kind === 'spring') playFor(e.id, 'springDrop', { gain: 0.8 });
+    // turbo: boost sesi (boostSeq) yeter; ayrı ses yok.
   });
   events.on('rocket', (e) => (e.action === 'hit' ? play('rocketHit', { gain: 0.9 }) : play('shieldBlock', { gain: 0.8 })));
+  events.on('spring', (e) => (e.action === 'hit' ? playFor(e.id, 'springHit', { gap: 0.08, gain: 0.9 }) : play('shieldBlock', { gain: 0.8 })));
 
   /** Her çizim karesinde: araç başı değişimler ve sürekli sesler. */
   function frame(_dt: number) {
@@ -101,20 +102,16 @@ export function createRaceAudio(sdk: ScreenGame, view: () => AudioView) {
     for (const c of v.cars) {
       const prev = seen.get(c.id);
       if (!prev) {
-        seen.set(c.id, { boost: c.boostSeq, pad: c.onPad, driftT: c.driftT });
+        seen.set(c.id, { boost: c.boostSeq, pad: c.onPad });
         continue;
       }
       if (c.boostSeq !== prev.boost) {
-        // Tek boost sesi, kaynak ne olursa olsun. Aynı anda birden çok boost tek sese birleşir.
+        // Tek boost sesi, kaynak ne olursa olsun (tünelin zayıf boostu da). Aynı anda birden çok boost tek sese birleşir.
         playFor(c.id, 'boost', { gap: 0.08, gain: 0.8 });
         if (c.onPad && !prev.pad) playFor(c.id, 'pad', { gap: 0.08, gain: 0.6 });
       }
-      // Drift boostu doldu (kıvılcım eşiği): yalnız insan oyuncuda, kişisel zamanlama işareti. Botlarda
-      // her virajda çalınca gürültüye dönüyordu (yarışta ~200 kez); onların boostu zaten duyulur.
-      if (!c.bot && c.drift && c.driftT >= DRIFT_CHARGE && prev.driftT < DRIFT_CHARGE) play('driftReady', { gap: 0.1, gain: 0.35 });
       prev.boost = c.boostSeq;
       prev.pad = c.onPad;
-      prev.driftT = c.drift ? c.driftT : 0;
       if (c.respawn > 0 || c.falling) continue;
       speedSum += Math.abs(c.v);
       moving++;

@@ -1,7 +1,7 @@
 // Eşya kutuları, roketler ve eşya seçimi (lidere mesafeye göre; oyuncu fark etmez).
 import * as THREE from 'three';
 import type { ItemKind } from '../protocol';
-import { mech, sDelta, type Car } from './physics';
+import { canBeHit, mech, sDelta, type Car } from './physics';
 import type { Track } from './track';
 import { ITEM_BANDS, ITEM_NO_ROCKET_TIME, ITEM_WEIGHTS } from './tuning';
 
@@ -16,13 +16,16 @@ export function itemBand(gap: number) {
   return b;
 }
 
-/** Bant ağırlıklarıyla eşya: lider bandı kalkan ağırlıklı, arkalar turbo/roket; ilk ITEM_NO_ROCKET_TIME sn roket yok. */
+const KINDS: ItemKind[] = ['rocket', 'turbo', 'shield', 'spring'];
+
+/** Bant ağırlıklarıyla eşya (tuning.ts ITEM_WEIGHTS, gerekçesi orada); ilk ITEM_NO_ROCKET_TIME sn roket yok. */
 export function rollItem(band: number, raceTime: number, rnd = Math.random): ItemKind {
   const w = ITEM_WEIGHTS[Math.min(band, ITEM_WEIGHTS.length - 1)];
-  const rocket = raceTime < ITEM_NO_ROCKET_TIME ? 0 : w.rocket;
-  let r = rnd() * (rocket + w.turbo + w.shield);
-  if ((r -= rocket) < 0) return 'rocket';
-  if ((r -= w.turbo) < 0) return 'turbo';
+  const weight = (k: ItemKind) => (k === 'rocket' && raceTime < ITEM_NO_ROCKET_TIME ? 0 : w[k]);
+  let total = 0;
+  for (const k of KINDS) total += weight(k);
+  let r = rnd() * total;
+  for (const k of KINDS) if ((r -= weight(k)) < 0) return k;
   return 'shield';
 }
 
@@ -233,7 +236,8 @@ export class Rockets {
       r.y += (ground + 0.9 - r.y) * Math.min(1, dt * 8);
       this.place(r);
       for (const c of cars) {
-        if (c === r.owner || c.respawn > 0 || c.ghost > 0 || r.life <= 0 || c.br !== r.br) continue;
+        // Sersem ya da sersemleme sonrası dokunulmaz araçtan geçer (plan.md: kontrol kaybından sonra 1 sn dokunulmazlık).
+        if (c === r.owner || !canBeHit(c) || r.life <= 0 || c.br !== r.br) continue;
         if (Math.abs(r.br < 0 ? sDelta(this.track, r.s, c.s) : r.s - c.s) < 2.2 && Math.abs(c.d - r.d) < 1.7 && Math.abs(c.y + 0.6 - r.y) < 2.2) {
           r.life = -1;
           onHit(c, r);

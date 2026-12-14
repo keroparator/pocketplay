@@ -64,6 +64,8 @@ export interface RaceEvents {
   item: { id: string; kind: ItemKind; action: 'got' | 'use' };
   /** Roket bir araca ulaştı: isabet ya da kalkan durdurdu. Paket 7 ses. */
   rocket: { id: string; action: 'hit' | 'block' };
+  /** Bir araç zıplatan kutuya çarptı: zıpladı ya da kalkan korudu (bırakma `item use spring`). */
+  spring: { id: string; action: 'hit' | 'block' };
 }
 
 export type RaceEventName = keyof RaceEvents;

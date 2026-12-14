@@ -1,11 +1,14 @@
-// Bot sürücü: pist çizgisini ileriden hedefler, keskin virajda drift eder (fren + yön), boşluk öncesi asla frenlemez,
-// öndekinin rüzgâr tünelini kullanır, eşyalarını mantıklı anlarda kullanır. Zemin: hız şeridine yönelir, çamurdan
+// Bot sürücü: pist çizgisini ileriden hedefler, keskin virajda drift eder (insanla aynı kural: yön + B tıkı; drift
+// boost vermez, yalnız viraj aracı), boşluk öncesi asla frenlemez, öndekinin rüzgâr tünelini kullanır, eşyalarını
+// mantıklı anlarda kullanır (zıplatan kutuyu arkasında yakın rakip varken bırakır). Zemin: hız şeridine yönelir, çamurdan
 // (yolun tamamını kaplamıyorsa) kaçar, buzda daha erken yavaşlar. Kestirme: her tur yazı tura ile girer ya da girmez.
 import { MAX_SPEED, msOf, sDelta, type Car } from './physics';
 import type { Rockets } from './items';
+import type { Spring } from './trap';
 import type { Track } from './track';
 import {
-  BOT_DRIFT_EVERY, BOT_DRIFT_K, BOT_LAT_ACC, BOT_DRIFT_START_V, BOT_PAD_LOOK, BOT_SHORTCUT_P, DRAFT_MAX, DRAFT_MIN, DRIFT_CHARGE, DRIFT_KEEP_SPEED, DRIFT_STEER_IN,
+  BOT_DRIFT_END_V, BOT_DRIFT_EVERY, BOT_DRIFT_K, BOT_DRIFT_MAX, BOT_DRIFT_START_V, BOT_LAT_ACC, BOT_PAD_LOOK, BOT_SHORTCUT_P, BOT_SPRING_LOOK,
+  DRAFT_MAX, DRAFT_MIN, DRIFT_STEER_IN,
 } from './tuning';
 import { angDiff, clamp } from './util';
 
@@ -30,7 +33,7 @@ function zoneLine(path: Track, c: Car, lineD: number) {
   return lineD;
 }
 
-export function botThink(main: Track, c: Car, cars: Car[], rockets: Rockets, dt: number, use: (c: Car) => void) {
+export function botThink(main: Track, c: Car, cars: Car[], rockets: Rockets, springs: readonly Spring[], dt: number, use: (c: Car) => void) {
   const track = main.path(c.br);
   const look = 7 + Math.abs(c.v) * 0.55;
   let aheadK = track.at(c.s + look).k;
@@ -54,6 +57,12 @@ export function botThink(main: Track, c: Car, cars: Car[], rockets: Rockets, dt:
     if (lead) lineD = c.turbo > 0 || best < DRAFT_MIN + 0.5 ? lead.d + (c.d >= lead.d ? 2.8 : -2.8) : lead.d;
   }
   if (track.zones.length) lineD = zoneLine(track, c, lineD);
+  // Zıplatan kutu: ilerideki kutunun hattındaysa yanından geç (çok yakından fark edilmez, kaçamayabilir).
+  for (const sp of springs) {
+    if (sp.br !== c.br || sp.pop > 0 || sp.owner === c) continue;
+    const ahead = track.closed ? sDelta(track, c.s, sp.s) : sp.s - c.s;
+    if (ahead > -3 && ahead < BOT_SPRING_LOOK && Math.abs(lineD - sp.d) < 2.4) lineD = sp.d + (lineD >= sp.d ? 2.6 : -2.6);
+  }
   // Kestirme: tur başına bir kez karar; girecekse ağızdan önce kestirmenin tarafına geç (driftsiz).
   let toCut = false;
   if (c.br < 0 && main.branches.length) {
@@ -91,25 +100,38 @@ export function botThink(main: Track, c: Car, cars: Car[], rockets: Rockets, dt:
   for (let o = 5; o <= 10 + c.v * 1.1; o += 5) kmax = Math.max(kmax, Math.abs(track.at(c.s + o).k));
   const safe = (Math.sqrt(BOT_LAT_ACC / Math.max(kmax, 1e-4)) + 4) * (c.ground === 'ice' ? 0.85 : 1);
   const slow = !gapAhead && c.v > safe && c.v > 16;
-  // Keskin virajda drift (fren + yön): DRIFT_CHARGE dolunca bırakır (boost). Uzun virajda drifti sürdürmek botu
-  // ~11 m/s'ye düşürüp gruptan koparıyordu (hız artışından sonra şehirde yarışta ~6 geri getirme).
-  // Drift sırasında direksiyon DRIFT_STEER_IN'in altına inmez (yoksa tam fren olurdu).
-  let kNear = 0;
-  for (let o = 0; o <= 20; o += 5) kNear = Math.max(kNear, Math.abs(track.at(c.s + o).k));
-  const drift = toCut
-    ? false
-    : c.drift
-    ? !gapAhead && c.v > DRIFT_KEEP_SPEED + 2 && c.driftT < DRIFT_CHARGE + 0.08 && kNear > BOT_DRIFT_K * 0.3
-    : !gapAhead && kNear > BOT_DRIFT_K && c.v > BOT_DRIFT_START_V && c.turbo <= 0 && c.driftCd <= 0; // yavaşken, boost sürerken ya da yakın zamanda drift ettiyse başlamaz
+  // Keskin virajda drift (insanla aynı kural, physics.ts): virajın tarafına yön + B tıkı başlatır, B hemen bırakılır
+  // (yeniden basmak drifti bitirir). Viraj bitince ya da hız BOT_DRIFT_END_V'nin altına inince yönü bir adım
+  // bırakıp çıkar (en fazla BOT_DRIFT_MAX sn); viraja göre çok hızlıysa B'ye yeniden basar (drift biter, düz fren).
+  let kNear = 0, kSign = 0;
+  for (let o = 0; o <= 20; o += 5) {
+    const kk = track.at(c.s + o).k;
+    if (Math.abs(kk) > kNear) {
+      kNear = Math.abs(kk);
+      kSign = Math.sign(kk);
+    }
+  }
   c.driftCd = Math.max(0, c.driftCd - dt);
-  if (drift && !c.drift) c.driftCd = BOT_DRIFT_EVERY;
-  if (drift) {
+  if (c.drift) {
+    const keep = !toCut && !gapAhead && kNear > BOT_DRIFT_K * 0.4 && kSign === c.driftDir && c.v > BOT_DRIFT_END_V && c.driftT < BOT_DRIFT_MAX;
+    c.driftCd = BOT_DRIFT_EVERY;
+    if (!keep) {
+      c.inS = 0;
+      c.inB = false;
+    } else if (c.v > safe * 1.2) {
+      c.inB = true;
+    } else {
+      c.inB = false;
+      c.inS = c.driftDir * Math.max(c.inS * c.driftDir, DRIFT_STEER_IN + 0.1);
+    }
+  } else if (!toCut && !gapAhead && kNear > BOT_DRIFT_K && c.v > BOT_DRIFT_START_V && c.driftCd <= 0 && !c.prevB) {
+    c.inS = kSign * Math.max(c.inS * kSign, DRIFT_STEER_IN + 0.1);
     c.inB = true;
-    c.inS = (c.inS >= 0 ? 1 : -1) * Math.max(Math.abs(c.inS), DRIFT_STEER_IN + 0.1);
   } else {
-    // Hız için fren drifte dönmesin (fren + yön = drift): frenlerken direksiyon eşiğin altında.
     c.inB = slow && !toCut;
-    if (c.inB) c.inS = clamp(c.inS, -DRIFT_STEER_IN + 0.02, DRIFT_STEER_IN - 0.02);
+    // Frene basış anında yön eşiğin üstündeyse drift başlardı: yalnız o adımda direksiyon eşiğin altında
+    // (B basılı kaldıkça yön verilebilir; drift yeni tık ister).
+    if (c.inB && !c.prevB) c.inS = clamp(c.inS, -DRIFT_STEER_IN + 0.02, DRIFT_STEER_IN - 0.02);
   }
   if (c.v < 4 && Math.abs(err) > 1.2) c.inB = false;
 
@@ -122,6 +144,10 @@ export function botThink(main: Track, c: Car, cars: Car[], rockets: Rockets, dt:
   } else if (c.item === 'shield') {
     const threat = rockets.list.some((r) => r.owner !== c && r.target === c);
     if (threat || c.itemT < -9) use(c);
+  } else if (c.item === 'spring') {
+    // Arkasında yakın (3–30 m), aynı hatta rakip varken bırakır; uzun süre fırsat çıkmazsa yine bırakır.
+    const behind = cars.some((o) => o !== c && o.respawn <= 0 && o.finished == null && c.dist - o.dist > 3 && c.dist - o.dist < 30 && Math.abs(o.d - c.d) < 3);
+    if (behind || c.itemT < -12) use(c);
   } else if (c.item === 'turbo') {
     let straight = true;
     for (let o = 10; o <= 70; o += 10) if (Math.abs(track.at(c.s + o).k) > 0.012) straight = false;

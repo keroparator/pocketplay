@@ -14,10 +14,11 @@ import { snow } from './tracks/snow';
 import { buildWorld, type World } from './world';
 import * as TUNING from './tuning';
 import {
-  BOOST_SPEED, collideCars, createCar, giveBoost, LAPS, MAX_SPEED, mech, placeCar, resetMech, RESPAWN_V, SHIELD_TIME, STEP, stepCar, stepDraft, STUN_TIME, unsafeAt,
+  BOOST_SPEED, collideCars, createCar, giveBoost, LAPS, MAX_SPEED, mech, placeCar, resetMech, RESPAWN_V, SHIELD_TIME, springLaunch, STEP, stepCar, stepDraft, STUN_TIME, unsafeAt,
   type Car, type PhysEvent,
 } from './physics';
 import { ItemBoxes, itemBand, pickItem, Rockets, rollItem } from './items';
+import { Springs, type Spring } from './trap';
 import { botThink } from './bots';
 import { CarView, fleet } from './car';
 import { INTRO_TIME, introShotAt, RaceCamera, type CamMode } from './camera';
@@ -96,6 +97,7 @@ interface Loaded {
   world: World;
   boxes: ItemBoxes;
   rockets: Rockets;
+  springs: Springs;
   card: string;
   mini: ReturnType<Track['outline']>;
 }
@@ -111,8 +113,9 @@ function loadTrack(i: number) {
     const world = buildWorld(track, Q);
     const boxes = new ItemBoxes(track);
     const rockets = new Rockets(track);
-    world.root.add(boxes.mesh, rockets.group);
-    L = { track, world, boxes, rockets, card: track.outline(320, 180, 18).d, mini: track.outline(260, 200, 14) };
+    const springs = new Springs(track);
+    world.root.add(boxes.mesh, rockets.group, springs.group);
+    L = { track, world, boxes, rockets, springs, card: track.outline(320, 180, 18).d, mini: track.outline(260, 200, 14) };
     loaded.set(i, L);
   }
   if (cur === L) return;
@@ -162,8 +165,10 @@ const carById = (id: string) => cars.find((c) => c.id === id);
 const adminId = () => (players.find((p) => p.admin) ?? players[0])?.id;
 const adminName = () => (players.find((p) => p.id === adminId())?.name ?? 'Yönetici');
 
+/** Test kancası: araç girdisini zorla (`__racer.drive`); alan yoksa bot/kumanda girdisi kalır. */
+const forced = new Map<string, { s?: number; b?: boolean }>();
 /** Test için olay sayaçları. */
-const stats = { falls: 0, catchups: 0, hits: 0, blocks: 0, lands: 0, items: 0, uses: 0 };
+const stats = { falls: 0, catchups: 0, hits: 0, springs: 0, blocks: 0, lands: 0, items: 0, uses: 0 };
 
 const GRID = 8;
 /** Platformda boş yerleri botlarla 8 araca tamamla (yönetici kumandadan açar/kapatır). */
@@ -231,6 +236,7 @@ function clearCars() {
   views.clear();
   cars = [];
   cur?.rockets.clear();
+  cur?.springs.clear();
 }
 
 function startRace() {
@@ -260,6 +266,8 @@ function startRace() {
   });
   cur.boxes.reset();
   cur.rockets.clear();
+  cur.springs.clear();
+  forced.clear();
   resetMech();
   raceTime = 0;
   firstFinish = null;
@@ -411,6 +419,7 @@ function useItem(c: Car | undefined) {
   c.item = null;
   stats.uses++;
   if (kind === 'rocket') cur.rockets.fire(c, cars);
+  else if (kind === 'spring') cur.springs.drop(c);
   else if (kind === 'shield') {
     c.shield = SHIELD_TIME;
     c.activeMax = SHIELD_TIME;
@@ -462,6 +471,7 @@ function onRocketHit(t: Car, r: { owner: Car; pos: THREE.Vector3 }) {
   stats.hits++;
   events.emit('rocket', { id: t.id, action: 'hit' });
   t.stun = STUN_TIME;
+  t.spinK = 1;
   t.v *= 0.3;
   t.vy = 6;
   t.air = true;
@@ -469,6 +479,28 @@ function onRocketHit(t: Car, r: { owner: Car; pos: THREE.Vector3 }) {
   particles.explosion(r.pos);
   camera.shake(0.45);
   hud.banner(`${t.name} roketlendi!`, true, 1.5);
+  send(t, { hit: 1 });
+}
+
+/** Zıplatan kutu isabeti: kalkan varsa kalkan tükenir (roketteki gibi), yoksa araç havaya fırlar. */
+function onSpringHit(t: Car, sp: Spring) {
+  const at = sp.pos.clone().setY(sp.pos.y + 0.8);
+  if (t.shield > 0) {
+    t.shield = 0;
+    particles.burst(at, 0x66e0ff, 20, 10, 0.9, 0.6, 1);
+    stats.blocks++;
+    mech.springs.block++;
+    hud.toast(`${t.name} kalkanla korundu`, t.color);
+    events.emit('spring', { id: t.id, action: 'block' });
+    return;
+  }
+  stats.springs++;
+  mech.springs.hit++;
+  springLaunch(t);
+  particles.burst(at, 0xffc933, 16, 8, 0.9, 0.6, 1.2);
+  if (t.finished == null) camera.shake(0.25);
+  hud.toast(`${t.name} zıpladı!`, t.color);
+  events.emit('spring', { id: t.id, action: 'hit' });
   send(t, { hit: 1 });
 }
 
@@ -526,7 +558,12 @@ function step(dt: number) {
       c.inS = 0;
       c.inB = false;
     }
-    if ((c.bot || c.finished != null) && racing) botThink(track, c, cars, cur.rockets, dt, useItem);
+    if ((c.bot || c.finished != null) && racing) botThink(track, c, cars, cur.rockets, cur.springs.list, dt, useItem);
+    const f = forced.get(c.id);
+    if (f) {
+      if (f.s != null) c.inS = f.s;
+      if (f.b != null) c.inB = f.b;
+    }
     if (c.respawnDist != null && !c.falling && c.respawn > 0 && c.respawn <= dt) catchUpPlace(c);
     if (c.finished != null && !c.bot) c.item = null;
     stepCar(track, c, dt, { racing, emit: onPhys });
@@ -537,6 +574,7 @@ function step(dt: number) {
     cur.boxes.step(dt, cars, giveItem);
   } else cur.boxes.step(dt, [], giveItem);
   cur.rockets.step(dt, cars, onRocketHit, (r) => particles.burst(r.pos, 0xffa34d, 8, 5, 0.7));
+  cur.springs.step(dt, cars, onSpringHit);
 
   if (phase !== 'race') return;
   // Tur, son tur, bitiş.
@@ -786,6 +824,7 @@ function render(dt: number) {
   for (const v of views.values()) v.update(alpha, dt, time);
   cur.boxes.render(time);
   cur.rockets.render(alpha, time);
+  cur.springs.render(time);
   // Toz ve su sıçraması (fx.ts), drift kıvılcımı/rüzgâr/boost.
   const rootOf = (c: Car) => views.get(c.id)!.root;
   // Zemin sesi: çamurdaki/buzdaki araç sayısına göre (iki araç tam düzey).
@@ -916,6 +955,19 @@ requestAnimationFrame(frame);
     startRace,
     goSelect,
     useItem: (id: string) => useItem(carById(id)),
+    /** Yerdeki zıplatan kutular. */
+    get springs() { return cur.springs.list; },
+    /** Test: id'li aracın gidiş yönünde `ahead` m önüne zıplatan kutu koy (sahibi başka araç, yoksa kendisi). */
+    springAhead(id: string, ahead: number) {
+      const c = carById(id);
+      if (!c) return;
+      cur.springs.place(cars.find((o) => o !== c) ?? c, c.br, c.s + ahead * Math.cos(c.beta), c.d + ahead * Math.sin(c.beta), 2);
+    },
+    /** Test: araç girdisini zorla ({ s: direksiyon -1..1, b: B }); alan verilmezse bot/kumanda girdisi; null kaldırır. */
+    drive(id: string, inp: { s?: number; b?: boolean } | null) {
+      if (inp) forced.set(id, inp);
+      else forced.delete(id);
+    },
     /** sec saniyelik simülasyonu çizimsiz çalıştırır (kamera/yakalama kuralı her 1/30 sn). */
     simulate(sec: number) {
       const steps = Math.round(sec / STEP);

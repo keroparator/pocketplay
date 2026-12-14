@@ -19,15 +19,17 @@ eseridir (Paket 7, 13 Aralık 2026).
 | --- | --- | --- |
 | Geri sayım 3-2-1 | `count` kısa bip (880 Hz, hepsi aynı) | `events` `countdown` |
 | BAŞLA | `go` bir oktav yukarı, uzun | `events` `go` |
-| Boost (her kaynak: drift, rüzgâr tüneli, hız şeridi, turbo, gruba dönüş) | `boost` yükselen hışırtı, **tek ses** | araçta `boostSeq` değişimi |
+| Boost (her kaynak: rüzgâr tüneli, hız şeridi, turbo, gruba dönüş) | `boost` yükselen hışırtı, **tek ses** | araçta `boostSeq` değişimi |
 | Hız şeridine giriş | `pad` elektrikli vızıltı (boostun üstüne) | `boostSeq` + `onPad` |
 | Drift sürüyor | `skid` döngüsü; düzey drift eden araç sayısıyla | `car.drift` |
-| Drift boostu doldu (0,7 sn, kıvılcım eşiği) | `driftReady` yumuşak "ting" (yalnız insan) | `car.driftT` |
 | Eşya kutusu | `itemGot` arpej | `events` `item got` |
 | Roket atış | `rocketFire` | `events` `item use rocket` |
 | Roket isabeti | `rocketHit` patlama | `events` `rocket hit` |
 | Kalkan açıldı | `shield` | `events` `item use shield` |
 | Kalkan roketi durdurdu | `shieldBlock` metalik çınlama | `events` `rocket block` |
+| Zıplatan kutu bırakıldı | `springDrop` tok düşüş + yay gıcırtısı | `events` `item use spring` |
+| Zıplatan kutu isabeti | `springHit` titreyen "boing" + vuruş | `events` `spring hit` |
+| Kalkan zıplatan kutuyu durdurdu | `shieldBlock` | `events` `spring block` |
 | SON TUR | `lastLap` boru çağrısı | `events` `lastLap` |
 | Kazanan bitirdi | `win` | `events` `finish` (place 1) |
 | Diğerleri bitirdi | `finish` çan | `events` `finish` |

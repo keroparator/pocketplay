@@ -1,6 +1,6 @@
 // Uçtan uca testler (headless). Kullanım:
 //   npm run e2e                          derle + hepsi (kumanda, platform, renk, ayarlar, 4 ve 8 araçlık yarış ve kupa)
-//   npm run e2e -- --only platform       yalnız seçilenler: pad, platform, color, settings, keyboard, race (klavye + yarış), cup (virgülle)
+//   npm run e2e -- --only platform       yalnız seçilenler: pad, platform, color, settings, keyboard, race (klavye + yarış + zemin + mekanik), cup (virgülle)
 //   npm run e2e -- --cars 4,8 --tracks city,forest,snow     yarış testinin araç sayıları ve pistleri (zemin testi ilk pistte)
 //   npm run e2e -- --no-build            derlemeden (dist hazırsa)
 // Ekran görüntüleri: /tmp/claude-1000/pp-e2e (PP_E2E_SHOTS ile değişir). Port: 8790 (PP_E2E_PORT).
@@ -8,7 +8,7 @@ import { build, failed, launch, log, SHOTS, startServer } from './lib.mjs';
 import { runColor } from './color.mjs';
 import { runPad } from './pad.mjs';
 import { runPlatform } from './platform.mjs';
-import { runCup, runKeyboard, runRace, runZones } from './race.mjs';
+import { runCup, runKeyboard, runMech, runRace, runZones } from './race.mjs';
 import { runSettings } from './settings.mjs';
 
 const args = process.argv.slice(2);
@@ -33,6 +33,7 @@ try {
   if (only.has('race')) {
     for (const t of tracks) for (const n of cars) await runRace(browser, server.base, { cars: n, track: t });
     await runZones(browser, server.base, tracks[0]);
+    await runMech(browser, server.base, 'forest');
   }
   if (only.has('cup')) for (const n of cars) await runCup(browser, server.base, { cars: n, shots: n === Math.max(...cars) });
 } catch (e) {

@@ -1,38 +1,43 @@
 // Roket Ralli mekanik sabitleri tek yerde (testte buradan ayarlanır). Kaynak: docs/arastirma/plan.md,
 // sayılar plan-fazli-2026-12-08.md; "tahmin" yazanlar denenmedi, gerçek oyunda ayarlanacak.
+// 15 Aralık 2026 (plan.md > Drift ve boost değişikliği, D1–D10): drift boostu kalktı (drift yalnız viraj
+// aracı), boost +%30 / 2,5 sn, rüzgâr tüneli boostu daha zayıf (+%15), 4. eşya zıplatan kutu.
 
-// ---------------------------------------------------------------- tek boost
-/** Bütün hızlanmalar (drift, rüzgâr tüneli, hız şeridi, turbo eşyası, gruba geri dönüş) bu değeri kullanır. */
-export const BOOST_MUL = 1.25; // +%25 hız (plan.md)
-/** sn; boost sürerken yenisi gelirse süre baştan başlar. 1,2 sn kısa bulundu (CP1 geri bildirimi, 13 Aralık 2026);
- *  2,5'te botlar zamanın ~%43–57'sinde boostlu (1,2'de ~%47), bot drift sıklığı BOT_DRIFT_EVERY ile sınırlı. */
+// ---------------------------------------------------------------- boost
+/** Turbo eşyası, hız şeridi ve gruba geri dönüş bu gücü kullanır (+%30; 15 Aralık, D7). */
+export const BOOST_MUL = 1.3;
+/** Rüzgâr tüneli boostu daha zayıf (+%15, süre aynı; D8). Tek boost değeri kuralının tek istisnası (Kerem, 15 Aralık). */
+export const DRAFT_BOOST_MUL = 1.15;
+/** sn; her kaynakta aynı. Sürerken eşit ya da güçlü boost gelirse onu değiştirir ve süre baştan başlar,
+ *  zayıfı (güçlünün üstüne tünel) yok sayılır; üst üste binmez. 1,2 sn kısa bulundu (CP1 geri bildirimi, 13 Aralık 2026). */
 export const BOOST_TIME = 2.5;
 /** Boost sırasında hedef hıza çıkış ivmesi (m/s²); önceki turbo ile aynı. */
 export const BOOST_ACCEL = 28.6;
 
-// ---------------------------------------------------------------- drift (fren + yön)
-/** Drift bu hızın üstünde başlar (m/s; MAX_SPEED 27 iken 14). */
-export const DRIFT_MIN_SPEED = 16;
-/** Hız bunun altına düşerse drift biter. Tahmin. */
-export const DRIFT_KEEP_SPEED = 9;
-/** Direksiyon girdisi bu mutlak değerin üstündeyse fren drifte döner (kumanda ±1 yollar, bot ara değer). */
+// ---------------------------------------------------------------- drift (yön + B tıkı; D1–D5)
+// Yön (← ya da →) basılıyken B'ye basış anı drifti başlatır; B bırakılınca sürer. Biter: yön bırakılınca,
+// ters yöne basılınca, driftte B'ye yeniden basılınca (araç B basılı kaldıkça frenler) ya da hız
+// DRIFT_KEEP_SPEED'in altına inince. Önce B sonra yön: fren. Drift boost vermez (D6).
+/** Drift bu hızın üstünde başlar (m/s; 16 → 12, D5). */
+export const DRIFT_MIN_SPEED = 12;
+/** Hız bunun altına düşerse drift biter (9 → 5, D5). */
+export const DRIFT_KEEP_SPEED = 5;
+/** Direksiyon girdisi bu mutlak değerin üstündeyse "yön basılı" sayılır (kumanda ±1 yollar, bot ara değer). */
 export const DRIFT_STEER_IN = 0.3;
-/** Drift sırasında hafif yavaşlama (m/s²; eski plan 3–4). Tam fren 30. */
+/** Drift sırasında hafif yavaşlama (m/s²; eski plan 3–4). Tam fren 34. */
 export const DRIFT_DECEL = 3.5;
 /** Kaymadan gelen hız kaybı çarpanı; normal sürüşte 0.7. Tahmin. */
 export const DRIFT_SLIP_LOSS = 0.25;
 /** Driftte dönüş keskinliği ve tutunma (eski kodla aynı). */
 export const DRIFT_TURN = 1.45;
 export const DRIFT_GRIP = 2.6;
-/** Bu kadar süren drift bırakılınca standart boost. Kademe yok. */
-export const DRIFT_CHARGE = 0.7;
 
 // ---------------------------------------------------------------- rüzgâr tüneli
 /** Rakibin bu aralıkta arkasında (pist boyunca, m) ve yanal farkı bundan azsa tünel dolar. */
 export const DRAFT_MIN = 3;
 export const DRAFT_MAX = 14;
 export const DRAFT_LAT = 1.8;
-/** Tünelde bu kadar kalınca standart boost. */
+/** Tünelde bu kadar kalınca tünel boostu (DRAFT_BOOST_MUL). */
 export const DRAFT_TIME = 1.2;
 /** Tünelden çıkınca dolum bu hızla boşalır (kısa kopmalar affedilir). Tahmin. */
 export const DRAFT_DECAY = 2;
@@ -42,26 +47,60 @@ export const DRAFT_MIN_SPEED = 17;
 // ---------------------------------------------------------------- mesafeye göre eşya
 /** Lidere mesafe bantlarının üst sınırları (m): 0–20, 20–50, 50–100, 100+. */
 export const ITEM_BANDS = [20, 50, 100];
-/** Bant başına ağırlıklar (lider bandı kalkan ağırlıklı, arkalar turbo/roket). Oranlar tahmin. */
+/**
+ * Bant başına ağırlıklar (15 Aralık 2026, zıplatan kutuyla yeniden dağıtıldı; oranlar tahmin, Kerem bakacak).
+ * - Lider bandı (0–20 m): savunma ağırlıklı ama kalkan baskın değil. Zıplatan kutu en sık (%40): öndeki
+ *   onu arkasına bırakıp takipçiyi durdurur, kalkan %25 (önceden %65; liderin her kutudan kalkan alması
+ *   sıkıcıydı), roket ve turbo %15–20 (öndeki de saldırabilsin).
+ * - 20–50 m: karışık; kutu %30 (öndekine yakın grupta hâlâ işe yarar), roket/turbo %25–30, kalkan %15.
+ * - 50–100 m: yetişme; roket ve turbo %40, kutu ve kalkan %10.
+ * - 100+ m: en arkadaki yalnız yetişme eşyası; kutu yok (arkasında kimse yok), kalkan %5.
+ */
 export const ITEM_WEIGHTS = [
-  { rocket: 0.2, turbo: 0.15, shield: 0.65 },
-  { rocket: 0.35, turbo: 0.35, shield: 0.3 },
-  { rocket: 0.4, turbo: 0.45, shield: 0.15 },
-  { rocket: 0.4, turbo: 0.55, shield: 0.05 },
+  { rocket: 0.15, turbo: 0.2, shield: 0.25, spring: 0.4 },
+  { rocket: 0.3, turbo: 0.25, shield: 0.15, spring: 0.3 },
+  { rocket: 0.4, turbo: 0.4, shield: 0.1, spring: 0.1 },
+  { rocket: 0.4, turbo: 0.55, shield: 0.05, spring: 0 },
 ] as const;
-/** Yarışın ilk bu kadar saniyesinde güçlü eşya (roket) çıkmaz. */
+/** Yarışın ilk bu kadar saniyesinde roket çıkmaz (kaçılmaz saldırı, kalabalık start grubunu dağıtmasın).
+ *  Zıplatan kutu serbest: görülüp kaçılabilir ve yalnız arkadakini etkiler (15 Aralık gözden geçirildi). */
 export const ITEM_NO_ROCKET_TIME = 20;
 
+// ---------------------------------------------------------------- zıplatan kutu (4. eşya, D10)
+/** Yerde kalma süresi (sn); bir araç çarpınca da yok olur. Tahmin. */
+export const SPRING_LIFE = 22;
+/** Bırakan kendi kutusuna bu kadar sn çarpmaz. */
+export const SPRING_ARM = 1;
+/** İsabette yukarı hız (m/s): ~2,3 m tepe, ~0,85 sn havada. Tahmin. */
+export const SPRING_VY = 11;
+/** İsabette hızın kalan oranı. Tahmin. */
+export const SPRING_KEEP_V = 0.5;
+/** Havadaki takla (burun ekseninde bir tur) süresi (sn); havada kalma süresine yakın. */
+export const SPRING_FLIP = 0.85;
+/** Sersemlemedeki yatay dönüş, roketinkine göre (hafif dönme). Tahmin. */
+export const SPRING_SPIN = 0.3;
+/** Kontrol kaybı (sn; plan genel kuralı ≤1,5), ardından IMMUNE_TIME dokunulmazlık. */
+export const SPRING_STUN = 1.3;
+/** Sersemleme bitince bu kadar sn roket/kutu isabet etmez (plan.md genel kural: 1 sn). */
+export const IMMUNE_TIME = 1;
+
 // ---------------------------------------------------------------- botlar
-/** Bu eğriliğin (1/m) üstündeki virajda bot drift eder. Tahmin. */
-export const BOT_DRIFT_K = 0.02;
-/** Bot drifte ancak bu hızın üstünde ve boost sürmüyorken başlar; geri konduktan sonra yavaş drift döngüsünü (art arda geri getirme) önler. */
+/** Bu eğriliğin (1/m; yarıçap < 33 m) üstündeki keskin virajda bot drift eder (drift boost vermez; yalnız viraj
+ *  aracı). 0,02'de botlar zamanın ~%20'sinde drift ediyordu; drift şimdilik frenden yavaş (ayarı haritalarla
+ *  birlikte, plan.md "Sonraya"), bu yüzden yalnız en keskin virajlarda. Tahmin. */
+export const BOT_DRIFT_K = 0.03;
+/** Bot drifte ancak bu hızın üstünde başlar; driftte hız BOT_DRIFT_END_V'nin altına inince yönü bırakıp çıkar
+ *  (uzun virajda drifti sürdürmek botu yavaşlatıp gruptan koparıyordu; art arda geri getirme). Tahmin. */
 export const BOT_DRIFT_START_V = 20;
+export const BOT_DRIFT_END_V = 15;
 /** Bot viraj güvenli hızı √(BOT_LAT_ACC / k) + 4 (m/s); MAX_SPEED 27 iken 16. */
 export const BOT_LAT_ACC = 20;
-/** Bot iki drift başlangıcı arasında en az bu kadar bekler (sn). Sınırsızken botlar her virajda drift ediyordu
- *  (turda ~11 drift boostu; boost 2,2 sn'de zamanın ~%68'i boostlu); şimdi turda ~4. */
-export const BOT_DRIFT_EVERY = 5;
+/** Bot drifti en fazla bu kadar sürer (sn), sonra yönü bırakıp çıkar. Sınırsızken botlar zamanın ~%25'inde
+ *  drift edip duvara sürtüyordu (tur ~3 sn yavaş); drift yavaşlattığı için kısa tutulur. Tahmin. */
+export const BOT_DRIFT_MAX = 0.7;
+/** Drift bittikten sonra yenisine bu kadar sn başlamaz (S virajda aç-kapa olmasın, drift sesi sürekli çalmasın).
+ *  Ölçüm (8 bot, üç pist, 15 Aralık): botlar zamanın ~%7–12'sinde drift ediyor (önceki boostlu düzende ~%10). Tahmin. */
+export const BOT_DRIFT_EVERY = 3;
 
 // ---------------------------------------------------------------- zemin bölgeleri (Paket 9; track.ts `Zone`)
 // Hız şeridi ayrı sabit almaz: girişte bir kez standart boost (`giveBoost(c, 'pad')`).
@@ -82,5 +121,7 @@ export const ICE_ACCEL = 0.7;
 // ---------------------------------------------------------------- botlar ve kestirme
 /** Bot bir turda kestirmeye bu olasılıkla girer (tur başına yeniden seçilir). Tahmin. */
 export const BOT_SHORTCUT_P = 0.5;
+/** Bot bu kadar ilerideki (m) zıplatan kutunun hattındaysa yanından geçer (yakın takipçi göremez). Tahmin. */
+export const BOT_SPRING_LOOK = 35;
 /** Bot hız şeridine bu kadar ileriden (m) yönelir. */
 export const BOT_PAD_LOOK = 45;

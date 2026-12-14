@@ -507,6 +507,10 @@ function moveTo(main: Track, c: Car, br: number, s: number, d: number) {
   c.psi += dh;
   c.beta += dh;
   c.dist += sDelta(main, msOld, msOf(main, c));
+  // Yerdeyse yeni yolun yüzeyine otur (dikey hız korunur): iki yüzey arasında kalan küçük fark bir
+  // sonraki adımda Δy/dt olarak dikey hıza dönüp aracı zıplatmasın (D11; asıl düzeltme track.ts
+  // addBranch'te ağız yüzeylerinin eşitlenmesi).
+  if (!c.air) c.y = to.roadY(s, d);
 }
 
 /** Rüzgâr tüneli: rakibin DRAFT_MIN–DRAFT_MAX m arkasında, yanal DRAFT_LAT'tan yakın DRAFT_TIME kalan araç standart boost alır.

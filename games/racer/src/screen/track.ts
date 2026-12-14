@@ -317,8 +317,24 @@ export class Track {
     const br = new Branch(this, path, sA, sB, sc.from.d);
     this.branches.push(br);
     this.channels.push(...path.channels);
-    // Açık bölge: iki yolun koridorları (bariyer içi) üst üste biniyorsa aradaki bariyer yok.
     const touch = this.wallD + path.wallD + 0.3;
+    // Ağızda iki yolun yüzeyi aynı olsun: kestirmenin kendi eğrisi (Catmull-Rom tabanı) ve viraj
+    // eğimi ana pistinkinden 0,1–0,4 m sapıyordu; araç öbür yola geçince bu basamak dikey hıza
+    // (Δy/dt, 25 m/s'ye kadar) dönüp aracı fırlatıyordu (D11, 15 Aralık 2026). Üst üste bölgede
+    // kestirmenin tabanı ve eğimi ana pist yüzeyine eşitlenir, ayrıldıkça (touch + BLEND m) kendi
+    // profiline yumuşakça döner. Fizik ayrıca geçişte yüksekliği yeni yola oturtur (physics.ts moveTo).
+    const BLEND = 16;
+    for (let i = 0; i < path.n; i++) {
+      if (path.flags[i] & F_GAP) continue;
+      const nr = this.nearest(path.x[i], path.z[i], br.msOf(i * path.ds));
+      const w = 1 - smoothstep(touch, touch + BLEND, nr.dist);
+      if (w <= 0) continue;
+      const m = this.at(nr.s);
+      if (m.flags & F_GAP) continue;
+      path.base[i] += (m.y + m.bank * nr.d - path.feat[i] - path.base[i]) * w;
+      path.bank[i] += (m.bank - path.bank[i]) * w;
+    }
+    // Açık bölge: iki yolun koridorları (bariyer içi) üst üste biniyorsa aradaki bariyer yok.
     for (let i = 0; i < path.n; i++) {
       const u = i * path.ds;
       const nr = this.nearest(path.x[i], path.z[i], br.msOf(u));

@@ -55,14 +55,12 @@ export async function runSettings(browser, base) {
   await readyAll();
   let g = await padGeometry(admin.page);
 
-  /** Menüde Ayarlar kartına git (rafın sonu) ve aç. */
+  /** Menüde üst bardan Ayarlar ikonuna çık (↑) ve aç. */
   const openSettings = async () => {
-    const n = await host.evaluate(() => document.querySelectorAll('.shelf .tile').length);
-    for (let i = 0; i < n && (await selTile(host)) !== n - 1; i++) await press(admin, g, 'left');
-    check(
-      (await host.evaluate(() => document.querySelector('.shelf .tile.sel h3')?.textContent)) === 'Ayarlar',
-      'menüde Ayarlar kartı seçildi',
-    );
+    const inTop = () => host.evaluate(() => document.querySelector('.top-item.sel')?.getAttribute('data-top') ?? null);
+    if (!(await inTop())) await press(admin, g, 'up');
+    for (let i = 0; i < 6 && (await inTop()) !== 'settings'; i++) await press(admin, g, 'right');
+    check((await inTop()) === 'settings', 'menü üst barında Ayarlar seçildi');
     await press(admin, g, 'a');
     await waitFor(async () => (await phase(host)) === 'settings', 'ayarlar ekranı');
   };
@@ -109,7 +107,13 @@ export async function runSettings(browser, base) {
 
   await press(admin, g, 'b');
   check(await waitFor(async () => (await phase(host)) === 'menu', 'B menü').catch(() => false), 'B → menüye dönüldü');
-  check((await host.evaluate(() => document.querySelector('.shelf .tile.sel h3')?.textContent)) === 'Ayarlar', 'menüde Ayarlar seçili kaldı');
+  check(
+    (await host.evaluate(() => document.querySelector('.top-item.sel')?.getAttribute('data-top'))) === 'settings',
+    'menü üst barında Ayarlar seçili kaldı',
+  );
+  // ↓ ile oyun rafına geri in.
+  await press(admin, g, 'down');
+  check(await waitFor(() => host.evaluate(() => !document.querySelector('.top-item.sel')), 'rafa dönüş').catch(() => false), '↓ → oyun rafına dönüldü');
   const stored = await host.evaluate(() => JSON.parse(localStorage.getItem('pp.settings') ?? 'null'));
   check(stored?.quality === 'low' && stored?.sound === false && stored?.vibration === false, 'ayarlar ana ekran tarayıcısında saklandı');
 
@@ -131,6 +135,7 @@ export async function runSettings(browser, base) {
 
   // ---------------------------------------------------------------- oyun: SDK ve titreşim
   const launchRacer = async () => {
+    if (await host.evaluate(() => !!document.querySelector('.top-item.sel'))) await press(admin, g, 'down');
     for (let i = 0; i < 10 && (await selTile(host)) !== 0; i++) await press(admin, g, 'right');
     await press(admin, g, 'a');
     await waitFor(async () => (await phase(host)) === 'game', 'oyun');

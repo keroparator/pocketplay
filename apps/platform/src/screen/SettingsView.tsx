@@ -1,9 +1,9 @@
-// Ayarlar (platform menüsündeki "Ayarlar" kartı): yönetici ortak kumandayla gezer.
+// Ayarlar (üst bardaki Ayarlar ikonu): yönetici ortak kumandayla gezer.
 // ↑↓ satır, ← → değer, A değiştir, B menüye dön. Değerler bu tarayıcıda saklanır (host-state).
 import type { Settings } from '@pocketplay/protocol';
 import { connected, host, SETTING_ROWS, SETTING_VALUES, type SettingKey } from './host-state';
 import { useHost } from './hooks';
-import { Crown, Logo } from './ui';
+import { Crown, KeyHints, Logo } from './ui';
 
 const ROWS: Record<SettingKey, { title: string; desc: string; labels: [string, string] }> = {
   quality: {
@@ -20,6 +20,7 @@ export function SettingsView() {
   const admin = connected().find((p) => p.admin);
   return (
     <div class="settings">
+      <div class="lobby-glow" aria-hidden="true" />
       <header class="settings-head">
         <Logo small />
         <h1>Ayarlar</h1>
@@ -48,15 +49,22 @@ export function SettingsView() {
         })}
       </ul>
 
-      <footer class="status">
-        {admin ? (
-          <>
-            <Crown /> <b>{admin.name}</b> değiştiriyor · B ile menüye dön
-          </>
-        ) : (
-          'Yönetici bekleniyor'
-        )}
-      </footer>
+      <KeyHints
+        items={[
+          { glyph: 'dpad', label: 'Seç' },
+          { glyph: 'a', label: 'Değiştir' },
+          { glyph: 'b', label: 'Menüye dön' },
+        ]}
+        right={
+          admin ? (
+            <span class="status-admin">
+              <Crown /> <b>{admin.name}</b> değiştiriyor
+            </span>
+          ) : (
+            <span class="status-admin">Yönetici bekleniyor</span>
+          )
+        }
+      />
     </div>
   );
 }

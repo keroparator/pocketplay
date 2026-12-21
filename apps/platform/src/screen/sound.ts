@@ -98,7 +98,16 @@ const MUSIC = 0.32;
 let bank: SoundBank | null = null;
 let sleepTimer: ReturnType<typeof setTimeout> | null = null;
 let music: ReturnType<SoundBank['loop']> | null = null;
-const prev = { phase: host.phase, selected: host.selected, row: host.settingsRow, settings: JSON.stringify(host.settings), players: 0 };
+const prev = {
+  phase: host.phase,
+  selected: host.selected,
+  zone: host.menuZone,
+  top: host.topIndex,
+  overlay: host.overlay,
+  row: host.settingsRow,
+  settings: JSON.stringify(host.settings),
+  players: 0,
+};
 
 function sync() {
   const on = host.settings.sound;
@@ -134,13 +143,18 @@ function cues() {
       if (prev.phase === 'lobby' && ph === 'menu') b.play('start');
       else if (ph === 'menu') b.play('back');
       else if (prev.phase === 'menu') b.play('select');
-    } else if (ph === 'menu' && host.selected !== prev.selected) b.play('move', { gap: 0.03 });
+    } else if (ph === 'menu' && host.overlay !== prev.overlay) b.play(host.overlay ? 'select' : 'back');
+    else if (ph === 'menu' && (host.selected !== prev.selected || host.menuZone !== prev.zone || host.topIndex !== prev.top))
+      b.play('move', { gap: 0.03 });
     else if (ph === 'settings' && host.settingsRow !== prev.row) b.play('move', { gap: 0.03 });
     else if (ph === 'settings' && settings !== prev.settings) b.play('toggle');
     else if (ph === 'lobby' && players > prev.players) b.play('join', { gap: 0.15 });
   }
   prev.phase = host.phase;
   prev.selected = host.selected;
+  prev.zone = host.menuZone;
+  prev.top = host.topIndex;
+  prev.overlay = host.overlay;
   prev.row = host.settingsRow;
   prev.settings = settings;
   prev.players = players;

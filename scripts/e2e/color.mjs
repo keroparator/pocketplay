@@ -145,12 +145,12 @@ export async function runColor(browser, base) {
     await waitFor(
       () =>
         host.evaluate((c) => {
-          const li = [...document.querySelectorAll('.side-players li')].find((l) => l.querySelector('.pname')?.textContent === 'Zeynep');
-          return li && getComputedStyle(li.querySelector('.avatar')).backgroundColor === c;
+          const av = document.querySelector('.top-av[data-player="Zeynep"] .avatar');
+          return av && getComputedStyle(av).backgroundColor === c;
         }, rgb(menuPick)),
       'menüde renk',
     ).catch(() => false),
-    'menüde adına dokunup renk değişti, ana ekran yan panelinde güncellendi',
+    'menüde adına dokunup renk değişti, ana ekran üst barında güncellendi',
   );
 
   check(errors.length === 0, 'sayfa hatası yok', errors.slice(0, 5).join(' | '));

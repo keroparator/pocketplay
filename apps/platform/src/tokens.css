@@ -5,8 +5,11 @@
   --bg: #121214;
   --surface: #1c1c20;
   --raised: #26262c;
+  --glass: rgb(22 22 26 / 0.86); /* yüzen üst bar ve etiketler (blur yok) */
+  --glass-strong: rgb(20 20 24 / 0.94); /* konsol panelleri */
   --line: rgb(255 255 255 / 0.08);
   --line-strong: rgb(255 255 255 / 0.16);
+  --line-glass: rgb(255 255 255 / 0.12);
   --text: #f4f4f5;
   --muted: #a1a1aa;
   --faint: #6b6b74;

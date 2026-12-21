@@ -143,12 +143,23 @@ function LivePad({
       : me.admin
         ? sel?.title
         : `${admin?.name ?? 'Yönetici'} seçiyor`;
+  const guestMenu =
+    !game && !me.admin
+      ? {
+          room,
+          adminName: admin?.name ?? 'Yönetici',
+          inSettings: room.phase === 'settings',
+          game: sel,
+        }
+      : undefined;
   return (
     <PadScreen
       me={me}
       link={s.link}
       look={look}
       caption={caption}
+      captionAccent={!game && me.admin && room.phase === 'menu' ? sel?.accent : undefined}
+      guestMenu={guestMenu}
       sys={game ? (me.admin ? 'on' : 'off') : 'none'}
       paused={game && !!room.paused}
       adminName={admin?.name}

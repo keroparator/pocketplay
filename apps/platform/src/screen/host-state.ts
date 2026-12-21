@@ -56,6 +56,12 @@ const SETTINGS_KEY = 'pp.settings';
 /** Ayarlar ekranının satırları (sıra ekrandaki sıra). Her ayarın iki değeri var: sol / sağ. */
 export const SETTING_ROWS = ['quality', 'sound', 'vibration'] as const;
 export type SettingKey = (typeof SETTING_ROWS)[number];
+
+/** Menü üst barındaki sistem öğeleri (soldan sağa odak sırası). */
+export const TOP_ITEMS = ['players', 'qr', 'test', 'settings'] as const;
+export type TopItem = (typeof TOP_ITEMS)[number];
+export type MenuZone = 'shelf' | 'topbar';
+export type MenuOverlay = 'qr' | 'players' | null;
 /** Satırın [sol, sağ] değerleri. */
 export const SETTING_VALUES: { [K in SettingKey]: readonly [Settings[K], Settings[K]] } = {
   quality: ['high', 'low'],
@@ -111,6 +117,12 @@ export const host = {
   qrSvg: '',
   players: new Map<string, Player>(),
   selected: 0,
+  /** Menü odak bölgesi: oyun rafı ya da yüzen üst bar. */
+  menuZone: 'shelf' as MenuZone,
+  /** Üst barda seçili öğe (varsayılan: Ayarlar). */
+  topIndex: 3,
+  /** Menü üstünde açılan yardımcı kart (büyük QR veya oyuncu listesi). */
+  overlay: null as MenuOverlay,
   frame: null as GameFrame | null,
   starting: false,
   /** Yönetici sistem tuşuyla oyunu duraklattı. */
@@ -202,7 +214,7 @@ function stateFor(pid: string): HostMsg {
     players: ordered().map(({ joinedAt: _j, ...p }) => p),
     menu: {
       selected: host.selected,
-      games: GAMES.map(({ id, title, available, kind }) => ({ id, title, available, kind })),
+      games: GAMES.map(({ id, title, tagline, accent, available, kind }) => ({ id, title, tagline, accent, available, kind })),
     },
     settings: host.settings,
     game: current ? { id: current.id, title: current.title } : undefined,
@@ -523,14 +535,65 @@ function settingsNav(k: NavKey) {
   else if (k === 'back') setPhase('menu');
 }
 
-/** Yönetici kumandası (ortak kumanda: yön, A = ok, B = back) ya da klavye. Menü yatay raf. */
+/** Üst bardaki bir öğeyi açar (hem kumanda hem fare tıklaması). */
+export function activateTop(item: TopItem) {
+  host.topIndex = TOP_ITEMS.indexOf(item);
+  host.menuZone = 'topbar';
+  if (item === 'qr' || item === 'players') {
+    host.overlay = host.overlay === item ? null : item;
+    changed(false);
+    return;
+  }
+  host.overlay = null;
+  if (item === 'test') setPhase('test');
+  else if (item === 'settings') {
+    host.settingsRow = 0;
+    setPhase('settings');
+  }
+}
+
+export function closeOverlay() {
+  if (!host.overlay) return;
+  host.overlay = null;
+  changed(false);
+}
+
+/** Fare tıklamasıyla oyun seçme / başlatma (laptop kullanımında kolaylık). */
+export function pickGame(index: number, run = false) {
+  if (index < 0 || index >= GAMES.length) return;
+  host.overlay = null;
+  host.menuZone = 'shelf';
+  host.selected = index;
+  changed();
+  if (run) launch(GAMES[index]);
+}
+
+/** Yönetici kumandası (ortak kumanda: yön, A = ok, B = back) ya da klavye. Menü: raf ↔ üst bar. */
 export function nav(k: NavKey) {
   if (host.phase === 'settings') return settingsNav(k);
   if (host.phase === 'menu') {
+    if (host.overlay) {
+      if (k === 'back' || k === 'ok') closeOverlay();
+      return;
+    }
+    if (host.menuZone === 'topbar') {
+      const m = TOP_ITEMS.length;
+      if (k === 'left') host.topIndex = (host.topIndex - 1 + m) % m;
+      else if (k === 'right') host.topIndex = (host.topIndex + 1) % m;
+      else if (k === 'down' || k === 'back') host.menuZone = 'shelf';
+      else if (k === 'ok') return activateTop(TOP_ITEMS[host.topIndex]);
+      else return;
+      changed(false);
+      return;
+    }
     const n = GAMES.length;
     if (k === 'left') host.selected = (host.selected - 1 + n) % n;
     else if (k === 'right') host.selected = (host.selected + 1) % n;
-    else if (k === 'ok') return launch(GAMES[host.selected]);
+    else if (k === 'up') {
+      host.menuZone = 'topbar';
+      changed(false);
+      return;
+    } else if (k === 'ok') return launch(GAMES[host.selected]);
     else return;
     changed();
   } else if ((host.phase === 'game' || host.phase === 'test') && k === 'back') {

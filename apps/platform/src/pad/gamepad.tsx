@@ -4,8 +4,8 @@
 // Dokunma mantığı DOM'a doğrudan yazar (her harekette Preact çizimi yok).
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { PAD_KEYS, type LinkKind, type PadKey, type PadLayout, type PlayerInfo } from '@pocketplay/protocol';
-import { buzz } from './session';
-import { Avatar, LinkBadge } from './room';
+import { buzz, type RoomState } from './session';
+import { Avatar, ColorPicker, LinkBadge } from './room';
 import { IconCrown, IconPause, IconRotate, IconUsers } from './icons';
 
 export interface PadLook {
@@ -296,12 +296,23 @@ function usePortrait() {
 
 export type SysAction = 'open' | 'resume' | 'exit';
 
+export interface GuestMenuInfo {
+  room: RoomState;
+  adminName: string;
+  inSettings: boolean;
+  game?: { id: string; title: string; tagline?: string; accent?: string; available: boolean };
+}
+
 export interface PadScreenProps {
   me: PlayerInfo;
   link: LinkKind;
   look: PadLook;
   /** Üst ortada kısa yazı (menüde seçili oyun ya da kimin seçtiği). */
   caption?: string;
+  /** Seçili oyunun vurgu rengi (yönetici üst oyun hapında). */
+  captionAccent?: string;
+  /** Menüde yönetici olmayan oyunculara gösterilen bekleme + hızlı renk değiştirme kartı. */
+  guestMenu?: GuestMenuInfo;
   /** Sistem tuşu: 'on' yönetici, 'off' sönük, 'none' gösterilmez. */
   sys: 'on' | 'off' | 'none';
   paused: boolean;
@@ -359,7 +370,12 @@ export function PadScreen(p: PadScreenProps) {
               <IconPause />
             </button>
           )}
-          {p.caption && <span class="gp-caption">{p.caption}</span>}
+          {p.caption && (
+            <span class={`gp-caption${p.captionAccent ? ' pill' : ''}`} style={p.captionAccent ? { '--cap': p.captionAccent } : undefined}>
+              {p.captionAccent && <i class="cap-dot" />}
+              {p.caption}
+            </span>
+          )}
         </span>
         <span class="topbar-right">
           {p.onPlayers && (
@@ -371,6 +387,29 @@ export function PadScreen(p: PadScreenProps) {
         </span>
       </header>
       <Gamepad look={p.look} active={!p.paused && !portrait} onChange={p.onPad} />
+      {p.guestMenu && !p.paused && !portrait && (
+        <div class="guest-wrap" aria-live="polite">
+          <section class="guest-card" style={{ '--cap': p.guestMenu.game?.accent ?? 'var(--accent)' }}>
+            <div class="guest-who">
+              <span class="crown">
+                <IconCrown />
+              </span>
+              <span>
+                <b>{p.guestMenu.adminName}</b> {p.guestMenu.inSettings ? 'ayarlarda' : 'oyun seçiyor'}
+              </span>
+            </div>
+            {!p.guestMenu.inSettings && p.guestMenu.game && (
+              <div class="guest-game">
+                <h2>{p.guestMenu.game.title}</h2>
+                {p.guestMenu.game.tagline && <p>{p.guestMenu.game.tagline}</p>}
+              </div>
+            )}
+            <div class="guest-colors">
+              <ColorPicker room={p.guestMenu.room} me={p.me} />
+            </div>
+          </section>
+        </div>
+      )}
       {p.paused && (
         <div class="sys-wrap">
           <section class="sys-sheet" role="dialog" aria-label="Duraklatıldı">

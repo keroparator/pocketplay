@@ -58,6 +58,12 @@ p {
   padding: max(var(--s4), env(safe-area-inset-top)) max(var(--s4), env(safe-area-inset-right))
     max(var(--s4), env(safe-area-inset-bottom)) max(var(--s4), env(safe-area-inset-left));
 }
+.screen.join {
+  background: radial-gradient(85% 45% at 50% 0%, rgb(255 90 54 / 0.14), transparent 70%), var(--bg);
+}
+.screen.room {
+  background: radial-gradient(90% 42% at 50% 0%, color-mix(in srgb, var(--me, var(--accent)) 18%, transparent), transparent 72%), var(--bg);
+}
 .stage {
   flex: 1;
   min-height: 0;
@@ -932,13 +938,91 @@ body[data-phase='menu'] .banner {
   min-height: 48px;
 }
 .gp-caption {
-  max-width: 34vw;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  max-width: 38vw;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
   font-size: var(--fs-sm);
   font-weight: var(--w-medium);
+}
+.gp-caption.pill {
+  padding: var(--s1) var(--s3);
+  background: var(--glass);
+  border: 1px solid var(--line-glass);
+  border-radius: var(--r-pill);
+  color: var(--text);
+  font-weight: var(--w-bold);
+}
+.cap-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--cap, var(--accent));
+  flex: none;
+}
+
+/* Menüde yönetici olmayan oyuncular için bekleme + hızlı renk kartı */
+.guest-wrap {
+  position: fixed;
+  z-index: 6;
+  inset: 52px 0 0 0;
+  display: grid;
+  place-items: center;
+  padding: var(--s3) max(var(--s4), env(safe-area-inset-right)) max(var(--s3), env(safe-area-inset-bottom))
+    max(var(--s4), env(safe-area-inset-left));
+  pointer-events: none;
+}
+.guest-card {
+  pointer-events: auto;
+  width: min(460px, 88vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s4) var(--s5);
+  background: var(--glass-strong);
+  border: 1px solid var(--line-glass);
+  border-top: 3px solid var(--cap, var(--accent));
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+.guest-who {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.guest-who b {
+  color: var(--text);
+}
+.guest-game h2 {
+  font-size: var(--fs-xl);
+  font-weight: var(--w-black);
+  line-height: 1.15;
+}
+.guest-game p {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.guest-colors .colors {
+  grid-template-columns: repeat(8, 36px);
+  gap: var(--s2);
+}
+.guest-colors .swatch {
+  width: 36px;
+  height: 36px;
+  font-size: var(--fs-sm);
+}
+.guest-colors .swatch.on .ic {
+  width: 18px;
+  height: 18px;
 }
 .sys {
   display: grid;

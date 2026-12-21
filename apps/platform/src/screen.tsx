@@ -45,7 +45,8 @@ function App() {
   const h = useHost();
   useEffect(() => {
     document.body.dataset.phase = h.phase;
-  }, [h.phase]);
+    document.body.dataset.quality = h.settings.quality;
+  }, [h.phase, h.settings.quality]);
   return (
     <>
       {h.phase === 'lobby' && <Lobby />}

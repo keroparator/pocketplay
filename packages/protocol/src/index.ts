@@ -115,6 +115,10 @@ export interface GameEntry {
   kind?: 'game' | 'tool';
   /** Ör. "2–8 oyuncu" */
   players?: string;
+  /** Kısa özellik etiketleri (ör. ["Kupa Modu"]). */
+  badges?: string[];
+  /** 16:9 kapak görseli yolu (ör. "/covers/racer.webp"). */
+  cover?: string;
   screenUrl?: string;
 }
 
@@ -154,7 +158,10 @@ export type HostMsg =
       you: string;
       code: string;
       players: PlayerInfo[];
-      menu?: { selected: number; games: Pick<GameEntry, 'id' | 'title' | 'available' | 'kind'>[] };
+      menu?: {
+        selected: number;
+        games: Pick<GameEntry, 'id' | 'title' | 'tagline' | 'accent' | 'available' | 'kind'>[];
+      };
       /** Platform ayarları (telefon titreşimi buna uyar). */
       settings?: Settings;
       game?: { id: string; title: string };

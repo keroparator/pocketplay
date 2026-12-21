@@ -1,4 +1,4 @@
-/* Ana ekran (TV/laptop). Kurallar: docs/design.md; renk/ölçü token'ları tokens.css. */
+/* Ana ekran (TV/laptop — Konsept A: Sinematik Konsol). Token'lar tokens.css'te. */
 @import './tokens.css';
 
 /* Kök yazı boyutu ekranla büyür (1366×768 ≈ 15px, 1080p ≈ 21px, 4K ≈ 42px); 16:9 dışı ekranda yükseklik sınırlar. */
@@ -30,13 +30,18 @@ ol,
 ul {
   margin: 0;
 }
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
 
 /* ---------------------------------------------------------------- ortak */
 
 .logo {
   font-size: var(--fs-xl);
   font-weight: var(--w-black);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
   color: var(--text);
 }
 .logo b {
@@ -69,6 +74,12 @@ ul {
   vertical-align: -0.08em;
 }
 
+.sys-ic {
+  width: 1.15em;
+  height: 1.15em;
+  display: block;
+}
+
 .pname {
   min-width: 0;
   overflow: hidden;
@@ -82,7 +93,7 @@ ul {
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
   font-weight: var(--w-medium);
   color: var(--muted);
   white-space: nowrap;
@@ -107,9 +118,10 @@ ul {
 .qr-paper {
   background: var(--qr-paper);
   border-radius: var(--r-lg);
-  padding: var(--s5);
-  width: min(44vh, 32vw);
+  padding: var(--s4);
+  width: min(38vh, 26vw);
   aspect-ratio: 1;
+  box-shadow: var(--shadow);
 }
 .qr-paper.mini {
   width: 6.5rem;
@@ -133,25 +145,20 @@ ul {
 }
 
 .pin-label {
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
   font-weight: var(--w-medium);
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.14em;
 }
 .pin {
   font-size: var(--fs-code);
   font-weight: var(--w-black);
   color: var(--accent);
   letter-spacing: 0.18em;
-  margin-right: -0.18em; /* son harfin aralığını dengele */
+  margin-right: -0.18em;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-}
-.pin.small {
-  font-size: var(--fs-2xl);
-  letter-spacing: 0.12em;
-  margin-right: 0;
 }
 
 .status {
@@ -175,45 +182,152 @@ ul {
   align-items: center;
   padding: var(--s1) var(--s4);
   border-radius: var(--r-pill);
-  background: var(--raised);
-  color: var(--muted);
-  font-size: var(--fs-md);
+  background: var(--glass);
+  border: 1px solid var(--line-glass);
+  color: var(--text);
+  font-size: var(--fs-sm);
   font-weight: var(--w-medium);
 }
 .tag.soon {
   background: var(--accent-soft);
+  border-color: rgb(255 90 54 / 0.35);
   color: var(--accent);
+}
+
+/* Konsol tuş rehberi (alt şerit) */
+.legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  font-size: var(--fs-md);
+  color: var(--muted);
+}
+.legend-keys {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s5);
+}
+.kitem {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  font-weight: var(--w-medium);
+}
+.hint-ic {
+  width: 1.25em;
+  height: 1.25em;
+  color: var(--text);
+  opacity: 0.85;
+}
+.kglyph {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.55em;
+  height: 1.55em;
+  padding: 0 0.35em;
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  border: 1px solid var(--line-strong);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 0.8em;
+  font-weight: var(--w-black);
+  line-height: 1;
+}
+.kglyph.a {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+.legend-right {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.status-admin {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--muted);
+}
+.status-admin b {
+  color: var(--text);
+}
+
+/* Yumuşak arka plan ışıması (lobi & ayarlar) */
+.lobby-glow {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(60% 55% at 20% 25%, rgb(255 90 54 / 0.14), transparent 70%),
+    radial-gradient(45% 45% at 85% 80%, rgb(76 201 240 / 0.08), transparent 70%);
+}
+body[data-quality='low'] .lobby-glow {
+  display: none;
 }
 
 /* ---------------------------------------------------------------- lobi */
 
 .lobby {
+  position: relative;
   height: 100%;
   display: grid;
   grid-template-rows: auto 1fr auto;
   gap: var(--s5);
-  padding: var(--s6) var(--s7);
+  padding: var(--s5) var(--s7);
+}
+.lobby > *:not(.lobby-glow) {
+  position: relative;
+  z-index: 1;
+}
+.lobby-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.lobby-count {
+  padding: var(--s2) var(--s4);
+  background: var(--glass);
+  border: 1px solid var(--line-glass);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-md);
+  color: var(--muted);
+}
+.lobby-count b {
+  color: var(--text);
 }
 .lobby-main {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--s8);
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: var(--s7);
   align-items: center;
   min-height: 0;
 }
 
 .join {
   display: flex;
+  justify-content: center;
+}
+.join-card {
+  display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--s3);
+  padding: var(--s5) var(--s6);
+  background: var(--glass);
+  border: 1px solid var(--line-glass);
+  border-radius: var(--r-lg);
   text-align: center;
 }
-.join .pin-label {
-  margin-top: var(--s3);
+.join-card .pin-label {
+  margin-top: var(--s2);
 }
 .join-hint {
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
   color: var(--muted);
 }
 .join-hint b {
@@ -224,58 +338,71 @@ ul {
 .roster {
   display: flex;
   flex-direction: column;
-  gap: var(--s4);
+  justify-content: center;
   min-width: 0;
   min-height: 0;
   max-height: 100%;
 }
-.roster-head {
-  font-size: var(--fs-lg);
-  font-weight: var(--w-medium);
-  color: var(--muted);
-  display: flex;
-  justify-content: space-between;
-}
 .players {
   list-style: none;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s4);
+}
+.players.grid-big {
   font-size: var(--fs-xl);
 }
-.players.big {
-  font-size: var(--fs-2xl);
+.players.grid-full {
+  font-size: var(--fs-lg);
   gap: var(--s3);
 }
 .prow {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  justify-content: space-between;
   gap: var(--s3);
-  padding: var(--s2) var(--s4);
+  padding: var(--s4) var(--s4);
   background: var(--surface);
   border: 1px solid var(--line);
+  border-left: 4px solid var(--c);
   border-radius: var(--r-md);
   line-height: 1.25;
   animation: join-pop calc(var(--t-med) * 2) var(--ease) both;
-  transition: border-color var(--t-med) var(--ease);
+  transition:
+    border-color var(--t-med) var(--ease),
+    background-color var(--t-med) var(--ease);
 }
 .prow.is-ready {
   border-color: var(--ok);
+  border-left-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 10%, var(--surface));
 }
-.prow-end {
-  margin-left: auto;
+.prow-top {
   display: flex;
   align-items: center;
-  gap: var(--s4);
-  flex: none;
+  gap: var(--s3);
+  min-width: 0;
+}
+.prow-id {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.prow-id .pname {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.prow-foot {
+  display: flex;
+  justify-content: flex-end;
 }
 .pready {
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
   font-weight: var(--w-medium);
   color: var(--faint);
-  min-width: 5.5em;
-  text-align: center;
 }
 .is-ready .pready {
   color: var(--bg);
@@ -304,6 +431,7 @@ ul {
   flex-direction: column;
   gap: var(--s5);
   padding: var(--s6);
+  background: var(--glass);
   border: 1px dashed var(--line-strong);
   border-radius: var(--r-lg);
 }
@@ -324,179 +452,448 @@ ul {
   color: var(--muted);
 }
 
-/* ---------------------------------------------------------------- menü */
+/* ---------------------------------------------------------------- menü (Konsept A: Sinematik Konsol) */
 
 .menu {
+  position: relative;
   height: 100%;
-  display: grid;
-  grid-template-columns: 1fr 24%;
-}
-.menu-main {
-  display: grid;
-  grid-template-rows: auto 1fr auto auto;
-  gap: var(--s5);
-  padding: var(--s6) var(--s7);
-  min-width: 0;
-  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
 }
 
-.hero {
+/* Tam ekran kapak arka planı + sol/alt karartma maskesi */
+.hero-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.hero-bg-img {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 78%;
+  height: 82%;
+  object-fit: cover;
+  object-position: center;
+  opacity: 0.92;
+  animation: hero-in 260ms var(--ease) both;
+}
+@keyframes hero-in {
+  from {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+  to {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+}
+body[data-quality='low'] .hero-bg-img {
+  animation: none;
+}
+.hero-bg-tint {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(55% 60% at 74% 36%, color-mix(in srgb, var(--game-accent) 24%, transparent), transparent 72%);
+}
+.hero-bg-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, var(--bg) 0%, var(--bg) 28%, rgb(18 18 20 / 0.72) 48%, rgb(18 18 20 / 0.14) 76%, rgb(18 18 20 / 0.35) 100%),
+    linear-gradient(0deg, var(--bg) 0%, var(--bg) 22%, rgb(18 18 20 / 0.65) 40%, transparent 66%),
+    linear-gradient(180deg, rgb(18 18 20 / 0.55) 0%, transparent 22%);
+}
+
+.menu-shell {
+  position: relative;
+  z-index: 1;
+  height: 100%;
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-rows: auto 1fr auto auto;
+  gap: var(--s4);
+  padding: var(--s5) var(--s6) var(--s4);
+}
+
+/* Yüzen üst bar */
+.topbar {
+  display: flex;
   align-items: center;
-  gap: var(--s7);
+  justify-content: space-between;
+  gap: var(--s4);
+  padding: var(--s2) var(--s4) var(--s2) var(--s5);
+  background: var(--glass);
+  border: 1px solid var(--line-glass);
+  border-radius: var(--r-lg);
+}
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.top-sep {
+  width: 1px;
+  height: 1.6rem;
+  background: var(--line-strong);
+}
+.top-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) var(--s3);
+  border-radius: var(--r-pill);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  transition:
+    transform var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease),
+    background-color var(--t-fast) var(--ease);
+}
+.top-item.sel {
+  background: var(--raised);
+  box-shadow: var(--glow);
+  transform: scale(1.04);
+}
+.top-players {
+  padding: var(--s1) var(--s2);
+  gap: 0.35rem;
+}
+.top-av {
+  position: relative;
+  display: inline-flex;
+  font-size: var(--fs-md);
+}
+.top-av .crown {
+  position: absolute;
+  top: -0.58em;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0.8em;
+  height: 0.8em;
+}
+.top-av.off {
+  opacity: 0.4;
+}
+.top-more {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.9em;
+  height: 1.9em;
+  padding: 0 var(--s2);
+  border-radius: var(--r-pill);
+  background: var(--raised);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--w-bold);
+}
+.top-qr {
+  padding: var(--s2) var(--s4);
+  background: rgb(255 255 255 / 0.07);
+  border-color: var(--line);
+}
+.top-code {
+  font-size: var(--fs-lg);
+  font-weight: var(--w-black);
+  letter-spacing: 0.1em;
+  font-variant-numeric: tabular-nums;
+}
+.top-icon {
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+  justify-content: center;
+  background: rgb(255 255 255 / 0.06);
+  border-color: var(--line);
+  color: var(--muted);
+}
+.top-icon.sel {
+  color: var(--text);
+}
+
+/* Sol-orta Hero */
+.hero {
+  display: flex;
+  align-items: center;
   min-height: 0;
+  padding-left: var(--s2);
 }
 .hero-text {
+  max-width: 44%;
   display: flex;
   flex-direction: column;
-  gap: var(--s4);
-  min-width: 0;
+  gap: var(--s3);
 }
 .hero h1 {
   font-size: var(--fs-3xl);
-  font-weight: var(--w-bold);
-  line-height: 1.1;
+  font-weight: var(--w-black);
+  letter-spacing: -0.02em;
+  line-height: 1.05;
 }
 .hero-tagline {
   font-size: var(--fs-xl);
   color: var(--muted);
+  line-height: 1.3;
 }
 .hero-meta {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s2);
+  margin-top: var(--s1);
 }
-.hero .art {
-  width: min(34vh, 20rem);
-  aspect-ratio: 1;
-  padding: var(--s6);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+.hero-actions {
+  margin-top: var(--s3);
 }
-.art svg {
-  display: block;
-  width: 100%;
-  height: 100%;
+.hero-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s3) var(--s6) var(--s3) var(--s4);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: #ffffff;
+  font-size: var(--fs-xl);
+  font-weight: var(--w-bold);
+  box-shadow: 0 10px 30px rgb(255 90 54 / 0.42);
+  transition:
+    transform var(--t-fast) var(--ease),
+    opacity var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease);
+}
+.hero-cta.dim {
+  opacity: 0.65;
+  box-shadow: none;
+}
+.hero-cta.soon {
+  padding: var(--s3) var(--s5);
+  background: var(--glass);
+  border: 1px solid var(--line-glass);
+  color: var(--muted);
+  box-shadow: none;
+  cursor: default;
+}
+.cta-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  border-radius: var(--r-pill);
+  background: #ffffff;
+  color: var(--accent);
+  font-family: var(--font);
+  font-size: 0.78em;
+  font-weight: var(--w-black);
+  line-height: 1;
 }
 
-/* Yatay oyun rafı; seçili kutu ortaya kayar. Kenar boşluğu ölçek + parlamayı kesmesin diye. */
+/* Tam genişlik 16:9 oyun kartı rafı */
 .shelf {
-  display: flex;
-  gap: var(--s5);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(12rem, 1fr);
+  gap: var(--s4);
   overflow-x: auto;
   overflow-y: hidden;
-  padding: var(--s5) var(--s4);
-  margin: calc(-1 * var(--s5)) calc(-1 * var(--s4));
+  padding: var(--s4) var(--s3);
+  margin: calc(-1 * var(--s4)) calc(-1 * var(--s3));
   scrollbar-width: none;
 }
 .shelf::-webkit-scrollbar {
   display: none;
 }
 .tile {
-  flex: 0 0 11rem;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-  padding: var(--s4);
-  background: var(--surface);
-  border: 1px solid var(--line);
+  position: relative;
   border-radius: var(--r-md);
+  border: 2px solid var(--line);
+  background: var(--surface);
+  overflow: hidden;
+  cursor: pointer;
   transition:
     transform var(--t-med) var(--ease),
-    box-shadow var(--t-med) var(--ease);
+    box-shadow var(--t-med) var(--ease),
+    border-color var(--t-med) var(--ease),
+    opacity var(--t-med) var(--ease);
 }
-.tile .art {
-  aspect-ratio: 1.3;
-  padding: var(--s3);
-  background: var(--raised);
-  border-radius: var(--r-sm);
+.tile-media {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  width: 100%;
+  background: radial-gradient(circle at 60% 35%, color-mix(in srgb, var(--card-accent) 28%, var(--raised)), var(--surface));
 }
-.tile.soon .art {
-  opacity: 0.45;
+.tile-media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tile.soon .tile-media img {
+  opacity: 0.62;
+  filter: saturate(0.75);
+}
+.art-fallback {
+  width: 100%;
+  height: 100%;
+  padding: var(--s5);
+}
+.art-fallback svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.tile-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, rgb(12 12 15 / 0.88) 0%, rgb(12 12 15 / 0.25) 45%, transparent 100%);
+}
+.tile-soon {
+  position: absolute;
+  top: var(--s2);
+  right: var(--s2);
+  padding: 2px var(--s2);
+  border-radius: var(--r-pill);
+  background: rgb(18 18 20 / 0.82);
+  border: 1px solid var(--line-glass);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: var(--w-bold);
 }
 .tile h3 {
+  position: absolute;
+  left: var(--s3);
+  right: var(--s3);
+  bottom: var(--s2);
   font-size: var(--fs-md);
   font-weight: var(--w-bold);
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .tile.soon h3 {
-  color: var(--muted);
+  color: rgb(244 244 245 / 0.82);
 }
 .tile.sel {
   transform: scale(1.06);
-  border-color: transparent;
+  border-color: var(--accent);
   box-shadow: var(--glow);
+  z-index: 2;
+}
+.tile.sel.dim {
+  transform: scale(1.02);
+  box-shadow: none;
+  border-color: var(--line-strong);
 }
 
-.side {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s6);
-  padding: var(--s6) var(--s5);
-  background: var(--surface);
-  border-left: 1px solid var(--line);
-  min-width: 0;
-  min-height: 0;
+/* Menü üstü konsol panelleri (QR / Oyuncular) */
+.modal-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 18;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.72);
+  animation: fade-in var(--t-fast) var(--ease);
 }
-.side-join {
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.modal-card {
+  background: var(--glass-strong);
+  border: 1px solid var(--line-glass);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+  padding: var(--s6);
+}
+.qr-modal {
   display: flex;
   align-items: center;
-  gap: var(--s4);
+  gap: var(--s7);
 }
-.side-join-text {
+.qr-modal-info {
   display: flex;
   flex-direction: column;
-  gap: var(--s1);
-  min-width: 0;
+  align-items: flex-start;
+  gap: var(--s3);
 }
-.side-url {
-  font-size: var(--fs-md);
+.modal-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s2);
   color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: var(--fs-md);
 }
-.side-players {
+.players-modal {
+  width: min(84vw, 56rem);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.modal-head h2 {
+  font-size: var(--fs-2xl);
+  font-weight: var(--w-bold);
+}
+.modal-head h2 span {
+  margin-left: var(--s2);
+  color: var(--muted);
+  font-weight: var(--w-medium);
+}
+.modal-players {
   list-style: none;
   padding: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--s3);
-  font-size: var(--fs-xl);
-  min-height: 0;
+  font-size: var(--fs-lg);
 }
-.side-players li {
+.modal-players .prow {
+  flex-direction: row;
+  align-items: center;
+  animation: none;
+}
+.modal-players .prow.off {
+  opacity: 0.45;
+}
+.prow-end {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: var(--s3);
-  line-height: 1.25;
-  transition: opacity var(--t-med) var(--ease);
-}
-.side-players li.off {
-  opacity: 0.4;
+  flex: none;
 }
 
 /* ---------------------------------------------------------------- ayarlar */
 
 .settings {
+  position: relative;
   height: 100%;
   display: grid;
   grid-template-rows: auto 1fr auto;
   gap: var(--s5);
-  padding: var(--s6) var(--s7);
+  padding: var(--s5) var(--s7) var(--s4);
+}
+.settings > *:not(.lobby-glow) {
+  position: relative;
+  z-index: 1;
 }
 .settings-head {
   display: flex;
   flex-direction: column;
-  gap: var(--s4);
+  gap: var(--s3);
 }
 .settings-head h1 {
   font-size: var(--fs-3xl);
-  font-weight: var(--w-bold);
+  font-weight: var(--w-black);
   line-height: 1.1;
 }
 .setting-list {
@@ -515,8 +912,8 @@ ul {
   align-items: center;
   gap: var(--s6);
   padding: var(--s5) var(--s6);
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--glass);
+  border: 1px solid var(--line-glass);
   border-radius: var(--r-md);
   transition:
     transform var(--t-med) var(--ease),
@@ -710,7 +1107,8 @@ ul {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ring {
+  .ring,
+  .hero-bg-img {
     animation: none;
   }
 }
@@ -734,12 +1132,12 @@ ul {
   z-index: 15;
   display: grid;
   place-items: center;
-  background: var(--scrim);
+  background: rgb(0 0 0 / 0.72);
 }
 .pause-box {
   padding: var(--s6) var(--s7);
-  background: var(--surface);
-  border: 1px solid var(--line);
+  background: var(--glass-strong);
+  border: 1px solid var(--line-glass);
   border-radius: var(--r-lg);
   box-shadow: var(--shadow);
   text-align: center;
@@ -765,9 +1163,9 @@ ul {
   z-index: 20;
   max-width: 80vw;
   padding: var(--s3) var(--s5);
-  background: var(--raised);
+  background: var(--glass-strong);
   color: var(--text);
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-glass);
   border-radius: var(--r-pill);
   box-shadow: var(--shadow);
   font-size: var(--fs-lg);
@@ -810,8 +1208,7 @@ ul {
   background: var(--warn);
 }
 
-/* Ses izni bekleniyor (tarayıcı ilk etkileşime kadar ses çalmaz). Köşede, sessiz; tıklama her yerde geçerli.
-   Lobi/menüde sağ alt boş; oyunda sağ altta mini harita olduğu için sol alt. */
+/* Ses izni bekleniyor (tarayıcı ilk etkileşime kadar ses çalmaz). */
 .sound-hint {
   position: fixed;
   right: var(--s4);
@@ -826,6 +1223,12 @@ ul {
   border-radius: var(--r-pill);
   font-size: var(--fs-md);
   cursor: pointer;
+}
+body[data-phase='menu'] .sound-hint,
+body[data-phase='settings'] .sound-hint {
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
 }
 body[data-phase='game'] .sound-hint {
   right: auto;

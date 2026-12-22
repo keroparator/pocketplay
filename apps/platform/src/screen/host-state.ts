@@ -8,6 +8,7 @@ import {
   MAX_PLAYERS,
   PLAYER_COLORS,
   nameKey,
+  normalizePad,
   normalizeSettings,
   pickColor,
   type CtrlMsg,
@@ -17,6 +18,7 @@ import {
   type HostMsg,
   type NavKey,
   type PadConfig,
+  type PadFill,
   type Phase,
   type PlayerInfo,
   type Settings,
@@ -155,6 +157,8 @@ const leaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Oyunun bildirdiği kumanda düzeni: oyuncuya özel, yoksa herkese ('*'). Menüye dönünce silinir. */
 const padCfg = new Map<string, PadConfig>();
 let padAll: PadConfig | undefined;
+/** Oyuncunun düğmelerindeki son doluluk (yeniden bağlanan telefona durumla gider). */
+const padFill = new Map<string, PadFill>();
 
 export const ordered = () => [...host.players.values()].sort((a, b) => a.joinedAt - b.joinedAt);
 export const connected = () => ordered().filter((p) => p.connected);
@@ -222,6 +226,7 @@ function stateFor(pid: string): HostMsg {
     game: current ? { id: current.id, title: current.title } : undefined,
     paused: host.phase === 'game' && host.paused,
     pad: host.phase === 'game' ? (padCfg.get(pid) ?? padAll) : undefined,
+    fill: host.phase === 'game' ? padFill.get(pid) : undefined,
   };
 }
 
@@ -392,6 +397,7 @@ function dropPlayer(pid: string) {
   host.players.delete(pid);
   live.delete(pid);
   padCfg.delete(pid);
+  padFill.delete(pid);
 }
 
 function rosterChanged() {
@@ -443,7 +449,7 @@ function onCtrl(pid: string, m: CtrlMsg) {
       break;
     case 'pad':
       // Duraklatmada oyuna girdi gitmez (telefon da bırakılmış pad gönderir).
-      if (host.phase === 'game' && !host.paused && Array.isArray(m.n)) host.frame?.pad(pid, m.s | 0, m.n, m.e | 0);
+      if (host.phase === 'game' && !host.paused && Array.isArray(m.n)) host.frame?.pad(pid, m.s | 0, m.n, m.e | 0, (m.d ?? 0) | 0);
       break;
     case 'sys':
       if (p.admin && host.phase === 'game') {
@@ -619,14 +625,14 @@ function launch(g: GameEntry) {
   }
   current = g;
   padCfg.clear();
+  padFill.clear();
   padAll = undefined;
   host.paused = false;
   host.frame = new GameFrame(g.screenUrl, host.settings, {
     players: gamePlayers,
     settings: () => host.settings,
     setPad(to, raw) {
-      // Oyundan gelen ayar süzülür: bilinen tek alan yön düzeni.
-      const cfg: PadConfig = raw.dpad === 'lr' ? { dpad: 'lr' } : {};
+      const cfg = normalizePad(raw);
       if (to === '*') {
         padAll = cfg;
         padCfg.clear();
@@ -635,6 +641,12 @@ function launch(g: GameEntry) {
         padCfg.set(to, cfg);
         sendState(to);
       }
+    },
+    fill(to, k, v) {
+      if (!host.players.has(to)) return;
+      const value = Math.min(1, Math.max(0, v));
+      padFill.set(to, { ...padFill.get(to), [k]: value });
+      if (host.players.get(to)!.connected) net.send(to, { t: 'fill', k, v: value });
     },
     buzz(to, p) {
       // Titreşim kapalıysa platform yutar; oyun bilmez (telefon da ayrıca yutar).
@@ -663,6 +675,7 @@ function backToMenu() {
   current = null;
   host.paused = false;
   padCfg.clear();
+  padFill.clear();
   padAll = undefined;
   setPhase('menu');
 }

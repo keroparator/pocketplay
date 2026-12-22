@@ -1,6 +1,6 @@
 // Oyun SDK'sı. Oyunlar platforma gömülmez: ana ekranda iframe içinde çalışır ve platformla
-// yalnız bu SDK (postMessage) üzerinden konuşur. Telefondaki kumandayı platform çizer (ortak
-// kumanda: yön + A + B + sistem tuşu); oyun yalnız pad durumunu okur ve yön alanının düzenini seçer.
+// yalnız bu SDK (postMessage) üzerinden konuşur. Telefondaki kumandayı platform çizer; oyun hangi
+// parçaları istediğini bildirir (yön parçası, A/B düğmelerinin simgesi, yazısı, boyu) ve pad durumunu okur.
 
 import {
   DEFAULT_SETTINGS,
@@ -9,23 +9,29 @@ import {
   normalizeSettings,
   padFromBits,
   settingsFromQuery,
+  stickFromCode,
   type BridgeFromScreenGame,
   type BridgeToScreenGame,
   type GamePlayer,
+  type PadButton,
   type PadConfig,
   type PadKey,
   type PadLayout,
   type PadState,
+  type Stick,
   type GraphicsQuality,
   type Settings,
 } from '@pocketplay/protocol';
 import { onFirstGesture } from './audio';
 
-export type { GamePlayer, GraphicsQuality, PadConfig, PadKey, PadLayout, PadState, Settings };
+export type { GamePlayer, GraphicsQuality, PadButton, PadConfig, PadKey, PadLayout, PadState, Settings, Stick };
 export { DEFAULT_SETTINGS, PAD_KEYS, PAD_NONE };
 
 /** Bu kadar süre paket gelmeyen pad bırakılmış sayılır (telefon koptu, sekme arka planda). */
 const PAD_STALE_MS = 1000;
+/** Düğme doluluğu bu kadar basamakla ve en sık bu aralıkla gider (aktarım kotası). */
+const FILL_STEPS = 20;
+const FILL_MS = 200;
 
 export interface ScreenGame {
   /** Platform dışında (doğrudan açılmış) çalışıyor mu? Test/klavye modu için. */
@@ -45,13 +51,24 @@ export interface ScreenGame {
   /** Oyuncunun şu anki pad durumu (bilinmiyorsa hepsi false). */
   pad(pid: string): Readonly<PadState>;
   /**
-   * Kumandanın yön alanı düzenini seç: `{ dpad: 'lr' }` yalnız büyük ← / → düğmeleri,
-   * `{ dpad: '8way' }` (varsayılan) 8 yönlü D-pad. A, B ve sistem tuşu her oyunda aynı görünür;
-   * oyun onları değiştirmez ya da söndürmez, kullanmadığı basışı yok sayar. '*' herkese (sonradan
-   * katılanlar dahil). Aynı ayar tekrar gönderilmez; her karede çağırmak serbest. Oyundan menüye
-   * dönünce kumanda platform düzenine (8 yön) döner.
+   * Oyuncunun joystick'i: uzunluğu 0-1 olan yön (x sağ, y aşağı). Her karede okunur, olay üretmez.
+   * Joystick kullanılmıyorsa yön tuşlarından (klavye, 8 yön) hesaplanır. Parmak kalkınca, bağlantı
+   * kopunca ya da 1 sn paket gelmeyince sıfırdır.
+   */
+  stick(pid: string): Readonly<Stick>;
+  /**
+   * Kumandayı seç. `dpad`: `'8way'` (varsayılan) 8 yönlü D-pad, `'lr'` yalnız büyük ← / →,
+   * `'stick'` analog joystick. `a` / `b`: düğmenin simgesi (`PAD_ICONS`), yazısı ve boyu; verilmezse
+   * harfi yazar. Kural: düğmenin yazısı ve simgesi maç içinde değişmez; oyun düğme söndürmez,
+   * kullanmadığı basışı yok sayar. '*' herkese (sonradan katılanlar dahil). Aynı ayar tekrar
+   * gönderilmez; her karede çağırmak serbest. Oyundan menüye dönünce platform düzenine döner.
    */
   setPad(pid: string | '*', cfg: PadConfig): void;
+  /**
+   * Düğmenin çevresinde doluluk göster (0-1, ör. kalan su). Kademelendirilir ve en fazla 5 Hz
+   * gider; her karede çağırmak serbest.
+   */
+  setFill(pid: string, key: 'a' | 'b', value: number): void;
   /** Telefonu titret (navigator.vibrate biçimi). Platform titreşim ayarına uyar. */
   vibrate(pid: string | '*', p: number | number[]): void;
   /** Yönetici sistem tuşuyla oyunu duraklattı / devam ettirdi. */
@@ -107,6 +124,8 @@ interface PadSlot {
   n: number[] | null;
   /** Kumanda sayfasının açılış kimliği; değişirse sayaçlar yeni başlangıç sayılır. */
   e: number;
+  /** Joystick kodu (stickCode; 0 merkez). */
+  d: number;
   state: PadState;
   at: number;
 }
@@ -141,12 +160,14 @@ export function connectScreen(): ScreenGame {
   });
   const pads = new Map<string, PadSlot>();
   const sentCfg = new Map<string, string>();
+  /** `pid|tuş` → doluluk basamağı: istenen, gönderilen ve son gönderim zamanı. */
+  const fills = new Map<string, { want: number; sent: number; at: number }>();
   const post = (m: BridgeFromScreenGame) => {
     if (!standalone) window.parent.postMessage(m, '*');
   };
 
   /** Bir pad paketi işle: durum değiştiyse ya da sayaç arttıysa olay üret. */
-  function feed(pid: string, bits: number, n: number[] | null, e = 0) {
+  function feed(pid: string, bits: number, n: number[] | null, e = 0, d = 0) {
     const prev = pads.get(pid);
     const now = performance.now();
     const pressed: PadKey[] = [];
@@ -159,6 +180,7 @@ export function connectScreen(): ScreenGame {
     }
     if (prev && prev.bits === bits && !pressed.length) {
       prev.at = now;
+      prev.d = d;
       if (n) {
         prev.n = n;
         prev.e = e;
@@ -169,6 +191,7 @@ export function connectScreen(): ScreenGame {
       bits,
       n: n ?? prev?.n ?? null,
       e: n ? e : (prev?.e ?? 0),
+      d,
       state: padFromBits(bits),
       at: now,
     };
@@ -179,7 +202,7 @@ export function connectScreen(): ScreenGame {
   // Paketi kesilen pad bırakılmış sayılır (takılı kalan direksiyon/fren olmasın).
   setInterval(() => {
     const now = performance.now();
-    for (const [pid, p] of pads) if (p.bits && now - p.at > PAD_STALE_MS) feed(pid, 0, p.n, p.e);
+    for (const [pid, p] of pads) if ((p.bits || p.d) && now - p.at > PAD_STALE_MS) feed(pid, 0, p.n, p.e);
   }, 250);
 
   window.addEventListener('message', (e) => {
@@ -195,7 +218,7 @@ export function connectScreen(): ScreenGame {
       // Ayrılanın ve bağlantısı kopanın padi bırakılır.
       for (const pid of pads.keys()) if (!m.players.some((p) => p.id === pid && !p.away)) feed(pid, 0, null);
       playersFns.forEach((f) => f(m.players));
-    } else if (m.pp === 'pad') feed(m.pid, m.s | 0, Array.isArray(m.n) ? m.n : null, m.e | 0);
+    } else if (m.pp === 'pad') feed(m.pid, m.s | 0, Array.isArray(m.n) ? m.n : null, m.e | 0, m.d | 0);
     else if (m.pp === 'pause') pauseFns.forEach((f) => f(!!m.on));
     else if (m.pp === 'audio') unlockAudio();
   });
@@ -208,6 +231,28 @@ export function connectScreen(): ScreenGame {
     onPlayers: (f) => playersFns.push(f),
     onPad: (f) => padFns.push(f),
     pad: (pid) => pads.get(pid)?.state ?? PAD_NONE,
+    stick(pid) {
+      const p = pads.get(pid);
+      if (!p) return stickFromCode(0);
+      if (p.d) return stickFromCode(p.d);
+      const x = (p.state.right ? 1 : 0) - (p.state.left ? 1 : 0);
+      const y = (p.state.down ? 1 : 0) - (p.state.up ? 1 : 0);
+      const l = Math.hypot(x, y) || 1;
+      return { x: x / l, y: y / l };
+    },
+    setFill(pid, key, value) {
+      const id = `${pid}|${key}`;
+      // Yukarı yuvarlanmaz: 0 gerçekten boş, 1 gerçekten dolu.
+      const want = Math.floor(Math.min(1, Math.max(0, value)) * FILL_STEPS + 1e-6);
+      let f = fills.get(id);
+      if (!f) fills.set(id, (f = { want, sent: -1, at: -Infinity }));
+      f.want = want;
+      const now = performance.now();
+      if (f.want === f.sent || now - f.at < FILL_MS) return;
+      f.sent = f.want;
+      f.at = now;
+      post({ pp: 'fill', to: pid, k: key, v: f.sent / FILL_STEPS });
+    },
     setPad(pid, cfg) {
       const json = JSON.stringify(cfg);
       if (pid === '*') {

@@ -49,6 +49,9 @@ Ekran uzaktan (3–4 m, TV) okunur; telefon tek elle, bakmadan kullanılır.
 - Ana eylem ekranın alt yarısında, başparmak bölgesinde.
 - Yön tuşları solda/ortada, onay sağda veya ortada; basışta kısa titreşim (12 ms).
 - Üst şerit: kendi adın/rengin solda, bağlantı rozeti sağda.
+- Oyun kumandaları birbirine benzer: yön solda, eylem sağda, sistem tuşu üst ortada; ana düğme oyuncu
+  renginde dolgulu, ikinci düğme çerçeveli. Oyun yalnız hazır parçaları seçer (yön parçası, simge, yazı, boy).
+- Düğmenin yazısı ve simgesi maç içinde değişmez. Doluluk (ör. kalan su) düğmenin çevresinde halkadır.
 
 ## Kaçınılacaklar ("AI slop")
 Mor-pembe gradyanlar, cam/blur paneller, her yerde gölge, emoji başlıklar, gereksiz rozetler,

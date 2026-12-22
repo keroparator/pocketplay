@@ -16,6 +16,7 @@ export type Send = (m: CtrlMsg, fast?: boolean) => void;
 /** Oyun fazı: pad durumunu ekrana taşır. */
 export class PadWire {
   private bits = 0;
+  private stick = 0;
   private refresh: ReturnType<typeof setInterval>;
   private echo: ReturnType<typeof setTimeout> | null = null;
 
@@ -24,10 +25,11 @@ export class PadWire {
     this.flush();
   }
 
-  /** bits: şu an basılı tuşlar; down: bu olayda yeni basılanlar. */
-  set(bits: number, down: number) {
+  /** bits: şu an basılı tuşlar; down: bu olayda yeni basılanlar; stick: joystick kodu (0 merkez). */
+  set(bits: number, down: number, stick = 0) {
     for (let i = 0; i < PAD_KEYS.length; i++) if (down & (1 << i)) counts[i] = (counts[i] + 1) % 256;
     this.bits = bits;
+    this.stick = stick;
     this.flush();
     if (this.echo) clearTimeout(this.echo);
     this.echo = setTimeout(() => {
@@ -37,14 +39,15 @@ export class PadWire {
   }
 
   private flush() {
-    this.send({ t: 'pad', s: this.bits, n: [...counts], e: EPOCH }, true);
+    this.send({ t: 'pad', s: this.bits, n: [...counts], e: EPOCH, d: this.stick }, true);
   }
 
   stop() {
     clearInterval(this.refresh);
     if (this.echo) clearTimeout(this.echo);
-    if (this.bits) {
+    if (this.bits || this.stick) {
       this.bits = 0;
+      this.stick = 0;
       this.flush();
     }
   }

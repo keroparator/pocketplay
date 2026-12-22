@@ -132,17 +132,84 @@ export type PadKey = (typeof PAD_KEYS)[number];
 export type PadState = Record<PadKey, boolean>;
 
 /**
- * Kumandanın sol tarafı (yön alanı). Kumandanın geri kalanı (A, B, sistem tuşu, yerleşim) her
- * oyunda ve her durumda aynıdır; oyun yalnız bunu seçer.
+ * Kumandanın sol tarafı (yön parçası).
  * - `'8way'`: 8 yönlü D-pad (varsayılan; platform menüsü ve ayarlar hep bu).
  * - `'lr'`: yalnız iki büyük düğme, sol ← / sağ →; ↑ ↓ bitleri gelmez. İkisine birden basılabilir.
+ * - `'stick'`: analog joystick (yön + şiddet, `stickCode`); parmağın bastığı yer merkez olur.
  */
-export type PadLayout = '8way' | 'lr';
+export const PAD_LAYOUTS = ['8way', 'lr', 'stick'] as const;
+export type PadLayout = (typeof PAD_LAYOUTS)[number];
+
+/** Platformun çizdiği hazır düğme simgeleri (oyun kod/HTML göndermez, adını söyler). */
+export const PAD_ICONS = ['drop', 'roll'] as const;
+export type PadIcon = (typeof PAD_ICONS)[number];
+export const PAD_SIZES = ['sm', 'md', 'lg'] as const;
+export type PadSize = (typeof PAD_SIZES)[number];
+/** Düğme yazısı en fazla bu kadar harf (telefonda 14px altına inmeden sığar). */
+export const PAD_LABEL_MAX = 9;
+
+/** Bir düğmenin görünüşü; hiçbiri verilmezse harfi (A / B) yazar. Maç içinde değiştirilmez. */
+export interface PadButton {
+  icon?: PadIcon;
+  label?: string;
+  /** Varsayılan `'md'`. */
+  size?: PadSize;
+}
+
+/** Düğmelerde gösterilen doluluk (0-1; ör. kalan su). */
+export type PadFill = Partial<Record<'a' | 'b', number>>;
 
 /** Oyunun bir oyuncunun kumandası için bildirdiği düzen. Her çağrı öncekinin yerine geçer. */
 export interface PadConfig {
-  /** Yön alanı düzeni (verilmezse `'8way'`). */
+  /** Yön parçası (verilmezse `'8way'`). */
   dpad?: PadLayout;
+  a?: PadButton;
+  b?: PadButton;
+}
+
+function normalizeButton(v: unknown): PadButton | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const o = v as Record<string, unknown>;
+  const b: PadButton = {};
+  if (PAD_ICONS.includes(o.icon as PadIcon)) b.icon = o.icon as PadIcon;
+  if (typeof o.label === 'string' && o.label.trim()) b.label = o.label.trim().slice(0, PAD_LABEL_MAX);
+  if (PAD_SIZES.includes(o.size as PadSize)) b.size = o.size as PadSize;
+  return Object.keys(b).length ? b : undefined;
+}
+
+/** Oyundan gelen kumanda ayarını süzer: yalnız bilinen parçalar geçer. */
+export function normalizePad(v: unknown): PadConfig {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  const cfg: PadConfig = {};
+  if (o.dpad !== '8way' && PAD_LAYOUTS.includes(o.dpad as PadLayout)) cfg.dpad = o.dpad as PadLayout;
+  const a = normalizeButton(o.a);
+  const b = normalizeButton(o.b);
+  if (a) cfg.a = a;
+  if (b) cfg.b = b;
+  return cfg;
+}
+
+// Joystick kablo biçimi: tek küçük sayı. 0 = merkez; yoksa 1 + yön (0..31, 0 = sağ, saat yönünde)
+// + 32 × kademe (0..2). Kademeli olduğu için parmak titremesi yeni paket üretmez.
+export const STICK_DIRS = 32;
+/** Kademelerin şiddeti (0-1). */
+export const STICK_LEVELS = [0.4, 0.7, 1] as const;
+const STICK_MAX = STICK_DIRS * STICK_LEVELS.length;
+
+export const stickCode = (dir: number, level: number) => 1 + (((dir % STICK_DIRS) + STICK_DIRS) % STICK_DIRS) + STICK_DIRS * level;
+
+/** Joystick: uzunluğu 0-1 olan yön (x sağ, y aşağı; ekran yönü). */
+export interface Stick {
+  x: number;
+  y: number;
+}
+
+export function stickFromCode(code: number): Stick {
+  if (!(code >= 1 && code <= STICK_MAX)) return { x: 0, y: 0 };
+  const i = Math.floor(code) - 1;
+  const a = ((i % STICK_DIRS) / STICK_DIRS) * Math.PI * 2;
+  const m = STICK_LEVELS[Math.floor(i / STICK_DIRS)];
+  return { x: Math.cos(a) * m, y: Math.sin(a) * m };
 }
 
 export const padBits = (s: PadState) => PAD_KEYS.reduce((m, k, i) => (s[k] ? m | (1 << i) : m), 0);
@@ -169,9 +236,13 @@ export type HostMsg =
       paused?: boolean;
       /** Oyunun bu kumanda için bildirdiği düzen (yoksa 8 yönlü D-pad). */
       pad?: PadConfig;
+      /** Düğmelerin son doluluğu (yeniden bağlanan telefon için). */
+      fill?: PadFill;
       starting?: boolean;
     }
   | { t: 'notice'; text: string }
+  /** Düğme doluluğu değişti (seyrek; bkz. SDK setFill). */
+  | { t: 'fill'; k: 'a' | 'b'; v: number }
   | { t: 'pi'; ts: number }
   /** Test modu: bu kumandanın ana ekranda ölçülen gecikmesi. */
   | { t: 'rtt'; ms: number; link: LinkKind }
@@ -188,9 +259,10 @@ export type CtrlMsg =
    * Pad durumu (hızlı kanal, kayıp olabilir): s = basılı tuşlar (PAD_KEYS bitleri),
    * n = tuş başına basış sayacı (mod 256). Sayaç, iki paket arasında basılıp bırakılan
    * kısa basışların kaybolmamasını sağlar. e = sayfa açılışına özgü rastgele sayı (sayfa
-   * yenilenip sayaç sıfırlanınca sahte basış sayılmasın). Değişince ve oyunda düzenli gönderilir.
+   * yenilenip sayaç sıfırlanınca sahte basış sayılmasın). d = joystick (stickCode, 0 merkez).
+   * Değişince ve oyunda düzenli gönderilir.
    */
-  | { t: 'pad'; s: number; n: number[]; e: number }
+  | { t: 'pad'; s: number; n: number[]; e: number; d?: number }
   /** Sistem tuşu (yalnız yönetici, oyunda): menüyü aç (duraklat), devam, menüye dön. */
   | { t: 'sys'; a: 'open' | 'resume' | 'exit' }
   | { t: 'po'; ts: number }
@@ -240,13 +312,14 @@ export type BridgeToScreenGame =
   | { pp: 'settings'; settings: Settings }
   | { pp: 'players'; players: GamePlayer[] }
   /** Bir oyuncunun pad paketi (CtrlMsg 'pad' ile aynı alanlar). */
-  | { pp: 'pad'; pid: string; s: number; n: number[]; e: number }
+  | { pp: 'pad'; pid: string; s: number; n: number[]; e: number; d: number }
   /** Yönetici sistem menüsünü açtı/kapattı. */
   | { pp: 'pause'; on: boolean };
 
 export type BridgeFromScreenGame =
   | { pp: 'ready' }
   | { pp: 'setpad'; to: string; cfg: PadConfig }
+  | { pp: 'fill'; to: string; k: 'a' | 'b'; v: number }
   | { pp: 'buzz'; to: string; p: number | number[] }
   | { pp: 'end'; results?: unknown }
   /** Oyun çerçevesinde kullanıcı etkileşimi oldu (platform da sesini açar, göstergeyi kaldırır). */

@@ -1,14 +1,14 @@
-// Ortak kumanda (telefon yatay): solda yön alanı (sol yarının tamamı dokunma alanı), sağda A ve
-// B, üst ortada sistem tuşu. A/B/sistem tuşu ve yerleşim her yerde aynı; yön alanının düzenini
-// oyun seçer: 8 yönlü D-pad (varsayılan, platform menüsü hep bu) ya da yalnız büyük ← / →.
+// Kumanda (telefon yatay): solda yön alanı (sol yarının tamamı dokunma alanı), sağda A ve B, üst
+// ortada sistem tuşu. Parçaları oyun seçer (PadConfig): yön = 8 yönlü D-pad (varsayılan, platform
+// menüsü hep bu), büyük ← / → ya da analog joystick; düğmelerin simgesi, yazısı ve boyu.
 // Dokunma mantığı DOM'a doğrudan yazar (her harekette Preact çizimi yok).
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { PAD_KEYS, type LinkKind, type PadKey, type PadLayout, type PlayerInfo } from '@pocketplay/protocol';
-import { buzz, type RoomState } from './session';
+import { PAD_KEYS, STICK_DIRS, stickCode, type LinkKind, type PadButton, type PadConfig, type PadKey, type PadLayout, type PlayerInfo } from '@pocketplay/protocol';
+import { buzz, useFill, type RoomState } from './session';
 import { Avatar, ColorPicker, LinkBadge } from './room';
-import { IconCrown, IconPause, IconRotate, IconUsers } from './icons';
+import { IconCrown, IconPause, IconRotate, IconUsers, PAD_ICON } from './icons';
 
-export interface PadLook {
+export interface PadLook extends PadConfig {
   /** false: kumanda sönük, basış gitmez (menüde yönetici olmayan). Oyun bunu değiştiremez. */
   on: boolean;
   dpad: PadLayout;
@@ -17,8 +17,8 @@ export interface PadLook {
 const BIT = Object.fromEntries(PAD_KEYS.map((k, i) => [k, 1 << i])) as Record<PadKey, number>;
 const DIRS = BIT.up | BIT.down | BIT.left | BIT.right;
 const BTNS = BIT.a | BIT.b;
-/** Düzen başına gönderilebilen tuşlar ('lr': ↑ ↓ yok). */
-const LAYOUT_BITS: Record<PadLayout, number> = { '8way': DIRS | BTNS, lr: BIT.left | BIT.right | BTNS };
+/** Düzen başına gönderilebilen tuşlar ('lr': ↑ ↓ yok; 'stick'te yön bitleri yalnız klavyeden). */
+const LAYOUT_BITS: Record<PadLayout, number> = { '8way': DIRS | BTNS, lr: BIT.left | BIT.right | BTNS, stick: DIRS | BTNS };
 /** Basış titreşimi (ms). buzz() en kısa süreyi ve titreşim ayarını uygular. */
 const PRESS_BUZZ_MS = 12;
 
@@ -45,6 +45,25 @@ function dirBits(dx: number, dy: number, dead: number): number {
   return SECTOR_BITS[i];
 }
 
+// Joystick ölçüleri (px; başparmak boyu telefona göre değişmediği için ekranla büyümez).
+/** Bu kadar kaydırınca tam şiddet. */
+const STICK_R = 52;
+/** Ölü bölge ve kademe eşikleri (STICK_R oranı). */
+const STICK_STEPS = [0.16, 0.45, 0.78];
+/** Parmak merkezden bundan uzağa giderse merkez peşinden gelir (ters yöne dönmek kısa kalsın). */
+const STICK_LEASH = STICK_R * 1.5;
+
+/** Merkeze göre konum → joystick kodu. `prev`: yön sınırında titremesin diye önceki kod korunur. */
+function stickAt(dx: number, dy: number, prev: number): number {
+  const m = Math.hypot(dx, dy) / STICK_R;
+  if (m < STICK_STEPS[0]) return 0;
+  const level = m >= STICK_STEPS[2] ? 2 : m >= STICK_STEPS[1] ? 1 : 0;
+  const t = (Math.atan2(dy, dx) / (Math.PI * 2)) * STICK_DIRS;
+  const old = (prev - 1) % STICK_DIRS;
+  const off = ((t - old + STICK_DIRS * 1.5) % STICK_DIRS) - STICK_DIRS / 2;
+  return stickCode(prev && Math.abs(off) < 0.65 ? old : Math.round(t), level);
+}
+
 const KEYBOARD: Record<string, number> = {
   ArrowUp: BIT.up,
   KeyW: BIT.up,
@@ -66,11 +85,14 @@ interface DirPtr {
   x: number;
   y: number;
   bits: number;
+  /** Joystick merkezi (parmağın bastığı yer). */
+  cx: number;
+  cy: number;
 }
 
 /**
- * Dokunma alanı + görsel. `onChange(bits, down)`: bits = basılı ve geçerli tuşlar, down = bu olayda
- * yeni basılanlar. `active` false iken (duraklatma, dik tutuş) her şey bırakılır.
+ * Dokunma alanı + görsel. `onChange(bits, down, stick)`: bits = basılı ve geçerli tuşlar, down = bu
+ * olayda yeni basılanlar, stick = joystick kodu (0 merkez). `active` false iken (duraklatma, dik tutuş) her şey bırakılır.
  */
 export function Gamepad({
   look,
@@ -79,7 +101,7 @@ export function Gamepad({
 }: {
   look: PadLook;
   active: boolean;
-  onChange: (bits: number, down: number) => void;
+  onChange: (bits: number, down: number, stick: number) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const lookRef = useRef(look);
@@ -96,11 +118,12 @@ export function Gamepad({
     const btnA = el.querySelector<HTMLElement>('.pbtn.a')!;
     const btnB = el.querySelector<HTMLElement>('.pbtn.b')!;
 
-    // 8 yönde yalnız son parmak yönü sürer; 'lr'de her parmak kendi düğmesine basar (ikisi birden olur).
+    // 8 yönde ve joystick'te yalnız son parmak yönü sürer; 'lr'de her parmak kendi düğmesine basar (ikisi birden olur).
     const dirPtr = new Map<number, DirPtr>();
     const btnPtr = new Map<number, number>();
     let kbd = 0;
     let out = 0;
+    let outStick = 0;
     let shown = -1;
 
     const thumbEl = () => el.querySelector<HTMLElement>('.thumb');
@@ -124,8 +147,40 @@ export function Gamepad({
       const r = lr.getBoundingClientRect();
       return x < r.left + r.width / 2 ? BIT.left : BIT.right;
     };
-    const dirAt = (x: number, y: number) => (lookRef.current.dpad === 'lr' ? lrAt(x) : dpadAt(x, y));
-    /** Sağ yarı: en yakın tuş (yarıçapının iki katına kadar). */
+    /** Joystick: tabanı parmağın bastığı yere, topuzu parmağa taşır (parmak yoksa yerine döner). */
+    const drawStick = (p?: DirPtr) => {
+      const base = el.querySelector<HTMLElement>('.stick');
+      const knob = thumbEl();
+      if (!base || !knob) return;
+      if (!p) {
+        base.style.transform = knob.style.transform = '';
+        return;
+      }
+      const z = zone.getBoundingClientRect();
+      const rx = z.left + base.offsetLeft + base.offsetWidth / 2;
+      const ry = z.top + base.offsetTop + base.offsetHeight / 2;
+      base.style.transform = `translate(${(p.cx - rx).toFixed(1)}px, ${(p.cy - ry).toFixed(1)}px)`;
+      const k = Math.min(1, STICK_R / (Math.hypot(p.x - p.cx, p.y - p.cy) || 1));
+      knob.style.transform = `translate(${((p.x - p.cx) * k).toFixed(1)}px, ${((p.y - p.cy) * k).toFixed(1)}px)`;
+    };
+    /** Joystick parmağı: merkez uzaklaşan parmağı izler; kodu döner. */
+    const readStick = () => {
+      const p = [...dirPtr.values()].pop();
+      if (p) {
+        const d = Math.hypot(p.x - p.cx, p.y - p.cy);
+        if (d > STICK_LEASH) {
+          p.cx = p.x - ((p.x - p.cx) * STICK_LEASH) / d;
+          p.cy = p.y - ((p.y - p.cy) * STICK_LEASH) / d;
+        }
+      }
+      drawStick(p);
+      return p ? stickAt(p.x - p.cx, p.y - p.cy, outStick) : 0;
+    };
+    const dirAt = (x: number, y: number) => {
+      const layout = lookRef.current.dpad;
+      return layout === 'stick' ? 0 : layout === 'lr' ? lrAt(x) : dpadAt(x, y);
+    };
+    /** Sağ yarı: boyuna göre en yakın tuş (yarıçapının iki katına kadar). */
     const btnAt = (x: number, y: number) => {
       let best = 0;
       let bestD = Infinity;
@@ -134,8 +189,8 @@ export function Gamepad({
         [btnB, BIT.b],
       ] as const) {
         const r = b.getBoundingClientRect();
-        const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
-        if (d < bestD && d < r.width) {
+        const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2)) / r.width;
+        if (d < bestD && d < 1) {
           best = bit;
           bestD = d;
         }
@@ -148,24 +203,27 @@ export function Gamepad({
       for (const p of dirPtr.values()) raw |= p.bits;
       for (const b of btnPtr.values()) raw |= b;
       const look = lookRef.current;
-      const mask = activeRef.current && look.on ? LAYOUT_BITS[look.dpad] : 0;
-      const next = raw & mask;
+      const on = activeRef.current && look.on;
+      const next = raw & (on ? LAYOUT_BITS[look.dpad] : 0);
+      const stick = look.dpad === 'stick' && on ? readStick() : 0;
       if (next !== shown) {
         shown = next;
         el.querySelectorAll<HTMLElement>('[data-k]').forEach((k) => k.classList.toggle('on', !!(next & BIT[k.dataset.k as PadKey])));
       }
       thumbEl()?.classList.toggle('show', dirPtr.size > 0);
-      if (next === out) return;
+      if (next === out && stick === outStick) return;
       const down = next & ~out;
       const wasDir = out & DIRS;
       out = next;
+      outStick = stick;
       if (down & BTNS || (down & DIRS && !wasDir) || (look.dpad === 'lr' && down & DIRS)) buzz(PRESS_BUZZ_MS);
-      cb.current(next, down);
+      cb.current(next, down, stick);
     };
     const release = () => {
       dirPtr.clear();
       btnPtr.clear();
       kbd = 0;
+      drawStick();
       update();
     };
     /** Düzen değişti (DOM yeni çizildi): basılı parmaklar yeni düzende yeniden yorumlanır. */
@@ -176,7 +234,11 @@ export function Gamepad({
         const last = [...dirPtr.keys()].pop()!;
         for (const id of dirPtr.keys()) if (id !== last) dirPtr.delete(id);
       }
-      for (const p of dirPtr.values()) p.bits = dirAt(p.x, p.y);
+      for (const p of dirPtr.values()) {
+        p.bits = dirAt(p.x, p.y);
+        p.cx = p.x;
+        p.cy = p.y;
+      }
       update();
     };
     api.current = { relayout, release };
@@ -185,9 +247,9 @@ export function Gamepad({
       if (!activeRef.current) return;
       e.preventDefault();
       if (e.clientX < zone.getBoundingClientRect().right) {
-        // 8 yönde sol yarıdaki yeni parmak yönü devralır.
+        // 8 yönde ve joystick'te sol yarıdaki yeni parmak yönü devralır.
         if (lookRef.current.dpad !== 'lr') dirPtr.clear();
-        dirPtr.set(e.pointerId, { x: e.clientX, y: e.clientY, bits: dirAt(e.clientX, e.clientY) });
+        dirPtr.set(e.pointerId, { x: e.clientX, y: e.clientY, bits: dirAt(e.clientX, e.clientY), cx: e.clientX, cy: e.clientY });
       } else {
         btnPtr.set(e.pointerId, btnAt(e.clientX, e.clientY));
       }
@@ -254,7 +316,11 @@ export function Gamepad({
   return (
     <div class="gp-pad" ref={root}>
       <div class="gp-dir" data-layout={look.dpad}>
-        {look.dpad === 'lr' ? (
+        {look.dpad === 'stick' ? (
+          <div class="stick" data-state={state}>
+            <i class="thumb" />
+          </div>
+        ) : look.dpad === 'lr' ? (
           <div class="lr">
             <i class="lrk left" data-k="left" data-state={state} aria-label="Sol" />
             <i class="lrk right" data-k="right" data-state={state} aria-label="Sağ" />
@@ -271,14 +337,39 @@ export function Gamepad({
         )}
       </div>
       <div class="gp-btns">
-        <div class="pbtn b" data-k="b" data-state={state} aria-label="B">
-          <span class="pbtn-main">B</span>
-        </div>
-        <div class="pbtn a" data-k="a" data-state={state} aria-label="A">
-          <span class="pbtn-main">A</span>
-        </div>
+        <PadBtn k="b" look={look.b} state={state} />
+        <PadBtn k="a" look={look.a} state={state} />
       </div>
     </div>
+  );
+}
+
+function PadBtn({ k, look, state }: { k: 'a' | 'b'; look?: PadButton; state?: string }) {
+  const Icon = look?.icon && PAD_ICON[look.icon];
+  return (
+    <div class={`pbtn ${k}`} data-k={k} data-size={look?.size} data-state={state} aria-label={look?.label ?? k.toUpperCase()}>
+      {Icon || look?.label ? (
+        <span class="pbtn-face">
+          {Icon && <Icon />}
+          {look?.label}
+        </span>
+      ) : (
+        <span class="pbtn-main">{k.toUpperCase()}</span>
+      )}
+      {look && <FillRing k={k} />}
+    </div>
+  );
+}
+
+/** Düğmenin çevresinde doluluk halkası (oyun bildirdiyse). */
+function FillRing({ k }: { k: 'a' | 'b' }) {
+  const v = useFill(k);
+  if (v === undefined) return null;
+  return (
+    <svg class="pbtn-ring" viewBox="0 0 100 100" aria-hidden="true">
+      <circle cx="50" cy="50" r="47" pathLength={100} />
+      <circle class="val" cx="50" cy="50" r="47" pathLength={100} stroke-dasharray={`${v * 100} 100`} />
+    </svg>
   );
 }
 
@@ -318,7 +409,7 @@ export interface PadScreenProps {
   paused: boolean;
   /** Duraklatma panelinde kimin devam ettireceği (yönetici değilse). */
   adminName?: string;
-  onPad: (bits: number, down: number) => void;
+  onPad: (bits: number, down: number, stick: number) => void;
   onSys: (a: SysAction) => void;
   onPlayers?: () => void;
   /** Verilirse kendi adı/rengi dokunulabilir (menüde renk değiştirme). */

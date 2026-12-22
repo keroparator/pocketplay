@@ -1,11 +1,11 @@
 // Telefon (kumanda): PIN ya da QR ile odaya katılır, hazır verir; menüde ve oyunda ortak
 // kumandayı gösterir (yönetici menüyü onunla gezer), test modunu çalıştırır.
-// Önizleme (ağsız): play.html?demo=race | menu  (ek: &admin=0, &paused=1, &dpad=8way|lr; race varsayılanı lr)
+// Önizleme (ağsız): play.html?demo=race | stick | menu  (ek: &admin=0, &paused=1, &dpad=8way|lr; race varsayılanı lr)
 import './pad.css';
 import { render } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { MAX_PLAYERS, PAD_KEYS, PLAYER_COLORS, type PlayerInfo } from '@pocketplay/protocol';
-import { goPin, rejoin, send, useSession, type RoomState, type Snap } from './pad/session';
+import { goPin, rejoin, send, setFill, useSession, type RoomState, type Snap } from './pad/session';
 import { MessageScreen, NameScreen, PinScreen } from './pad/join';
 import { Banner, ColorSheet, Lobby, PlayersSheet, Toast, TopBar } from './pad/room';
 import { TestPad } from './pad/test';
@@ -143,9 +143,9 @@ function LivePad({
 
   const admin = room.players.find((p) => p.admin);
   const sel = room.menu?.games[room.menu.selected];
-  // Oyunda kumanda hep açık (oyun yalnız yön düzenini seçer); menüde yalnız yöneticininki.
-  const dpad = game && room.pad?.dpad === 'lr' ? 'lr' : '8way';
-  const look: PadLook = useMemo(() => ({ on: game || me.admin, dpad }), [game, me.admin, dpad]);
+  // Oyunda kumanda hep açık, parçalarını oyun seçer; menüde yalnız yöneticininki.
+  const cfg = game ? room.pad : undefined;
+  const look: PadLook = { ...cfg, on: game || me.admin, dpad: cfg?.dpad ?? '8way' };
   const caption = game
     ? undefined
     : room.phase === 'settings'
@@ -175,7 +175,7 @@ function LivePad({
       sys={game ? (me.admin ? 'on' : 'off') : 'none'}
       paused={game && !!room.paused}
       adminName={admin?.name}
-      onPad={(bits, down) => out.current?.set(bits, down)}
+      onPad={(bits, down, stick) => out.current?.set(bits, down, stick)}
       onSys={(a) => send({ t: 'sys', a })}
       onPlayers={onPlayers}
       onMe={onMe}
@@ -200,11 +200,15 @@ function PadDemo({ q }: { q: URLSearchParams }) {
     rtt: 12,
   };
   // Yarış önizlemesi Roket Ralli'nin düzeniyle (← / →); menü hep 8 yön.
-  const look: PadLook = race
+  // demo=stick joystick'li bir oyunun parçalarıyla.
+  const look: PadLook = q.get('demo') === 'stick'
+    ? { on: true, dpad: 'stick', a: { icon: 'drop', label: 'Ateş', size: 'lg' }, b: { icon: 'roll', label: 'Yuvarlan', size: 'sm' } }
+    : race
     ? { on: true, dpad: q.get('dpad') === '8way' ? '8way' : 'lr' }
     : { on: admin, dpad: '8way' };
   useEffect(() => {
     document.body.dataset.phase = race ? 'game' : 'menu';
+    if (look.a) setFill({ a: 0.6 });
   }, []);
   return (
     <PadScreen
@@ -214,11 +218,11 @@ function PadDemo({ q }: { q: URLSearchParams }) {
       caption={log || (race ? undefined : 'Roket Ralli')}
       sys={race ? (admin ? 'on' : 'off') : 'none'}
       paused={paused}
-      onPad={(bits, down) => {
+      onPad={(bits, down, stick) => {
         const keys = (b: number) => PAD_KEYS.filter((_, i) => b & (1 << i)).join('+') || '—';
-        const line = `${keys(bits)} · basış ${keys(down)}`;
+        const line = `${stick ? `joystick ${stick} · ` : ''}${keys(bits)} · basış ${keys(down)}`;
         setLog(line);
-        (window as unknown as { __pad: unknown }).__pad = { bits, down, line };
+        (window as unknown as { __pad: unknown }).__pad = { bits, down, stick, line };
       }}
       onSys={(a) => setPaused(a === 'open')}
     />

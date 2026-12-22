@@ -1226,6 +1226,31 @@ body[data-phase='menu'] .banner {
   opacity: 0.28;
 }
 
+/* Joystick: taban dinlenirken ortada, dokununca parmağın altına gelir */
+.stick {
+  position: relative;
+  width: 150px;
+  height: 150px;
+  border: 2px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  pointer-events: none;
+}
+.stick .thumb {
+  width: 46%;
+  height: 46%;
+  margin: -23% 0 0 -23%;
+  border: 0;
+  background: var(--me);
+  opacity: 0.55;
+}
+.stick .thumb.show {
+  opacity: 1;
+}
+.stick[data-state='off'] {
+  opacity: 0.28;
+}
+
 /* A / B */
 .pbtn {
   position: absolute;
@@ -1254,6 +1279,41 @@ body[data-phase='menu'] .banner {
   background: var(--raised);
   border: 3px solid var(--me);
   color: var(--text);
+}
+.pbtn[data-size='lg'] {
+  --pb: clamp(80px, 38dvh, 164px);
+}
+.pbtn[data-size='sm'] {
+  --pb: clamp(64px, 24dvh, 106px);
+}
+/* Büyük A'nın yanında küçük B: başparmağın kısa kayma mesafesinde */
+.pbtn.b[data-size='sm'] {
+  left: 32%;
+  top: 76%;
+}
+.pbtn-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: max(14px, calc(var(--pb) * 0.13));
+  line-height: 1.1;
+}
+.pbtn-face .ic {
+  width: calc(var(--pb) * 0.36);
+  height: calc(var(--pb) * 0.36);
+}
+.pbtn-ring {
+  position: absolute;
+  inset: -10px;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 5;
+}
+.pbtn-ring .val {
+  stroke: var(--text);
+  transition: stroke-dasharray var(--t-med) linear;
 }
 .pbtn.on {
   transform: scale(0.92);

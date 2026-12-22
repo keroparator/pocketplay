@@ -42,6 +42,17 @@ export async function runPlatform(browser, base, { phones: count = 3 } = {}) {
   check(!!g.dpad && !!g.a && !!g.b, 'telefonlarda ortak kumanda çizildi');
   check(!g.sys, 'menüde sistem tuşu yok');
   const selected = () => host.evaluate(() => [...document.querySelectorAll('.shelf .tile')].findIndex((t) => t.classList.contains('sel')));
+  // Dış sunucu yanıt vermeyince sayfa beyaz kalmasın: her şey, yazı tipi dahil, kendi adresimizden.
+  for (const [what, p] of [['ana ekran', host], ['telefon', admin.page]]) {
+    const r = await p.evaluate(async () => {
+      await document.fonts.load('700 16px Lexend', 'Aığşİ');
+      return {
+        fonts: [...document.fonts].filter((f) => f.family.includes('Lexend') && f.status === 'loaded').length,
+        out: performance.getEntriesByType('resource').map((e) => e.name).filter((u) => /^http/.test(u) && !u.startsWith(location.origin)),
+      };
+    });
+    check(r.fonts === 2 && !r.out.length, `${what}: yazı tipi projeden yüklendi, dış kaynak yok`, JSON.stringify(r));
+  }
   check((await selected()) === 0, 'menüde ilk oyun seçili');
   await press(admin, g, 'right');
   check(await waitFor(async () => (await selected()) === 1, 'sağ → 2. oyun').catch(() => false), 'yönetici sağ → seçim ilerledi');

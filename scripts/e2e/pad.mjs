@@ -179,6 +179,7 @@ export async function runPad(browser, base) {
     }
     await ph.ctx.close();
   }
+  await runStick(browser, base);
   // Dik tutuş: "yan çevir" göstergesi.
   const ph = await newPhone(browser, { width: 390, height: 844 });
   await ph.page.goto(`${base}/play.html?demo=race`);
@@ -186,4 +187,89 @@ export async function runPad(browser, base) {
   check(true, 'dik tutuşta "Telefonu yan çevir"');
   await shot(ph.page, 'pad-portrait');
   await ph.ctx.close();
+}
+
+/** Joystick'li düzen (önizleme): yerleşim, yön, şiddet, bırakma, düğmeyle birlikte, klavye. */
+async function runStick(browser, base) {
+  log('\n[kumanda] joystick ve düğme parçaları (önizleme)');
+  for (const [w, h] of SIZES) {
+    const ph = await newPhone(browser, { width: w, height: h });
+    await ph.page.goto(`${base}/play.html?demo=stick`);
+    await ph.page.locator('.stick').waitFor();
+    const g = await padGeometry(ph.page);
+    const inside = (r) => r.left >= 0 && r.top >= 0 && r.right <= w + 0.5 && r.bottom <= h + 0.5;
+    check(
+      !g.dpad && !g.lrL && inside(g.stick) && g.stick.right <= w / 2 && inside(g.a) && inside(g.b) && g.a.left >= w / 2 && g.b.left >= w / 2 &&
+        g.a.w > g.b.w && Math.hypot(g.a.x - g.b.x, g.a.y - g.b.y) > (g.a.w + g.b.w) / 2 && g.sys.right < g.a.left && g.stick.right < g.b.left,
+      `${w}x${h}: solda joystick, sağda büyük Ateş ve küçük Yuvarlan, hiçbiri taşmıyor`,
+      JSON.stringify(g),
+    );
+    const text = await ph.page.evaluate(() => ['a', 'b'].map((k) => {
+      const el = document.querySelector(`.pbtn.${k}`);
+      const f = el.querySelector('.pbtn-face');
+      return { t: el.textContent.trim(), icon: !!f.querySelector('svg'), px: parseFloat(getComputedStyle(f).fontSize), fits: f.scrollWidth <= el.clientWidth };
+    }));
+    check(text[0].t === 'Ateş' && text[1].t === 'Yuvarlan' && text.every((x) => x.icon && x.px >= 14 && x.fits), `${w}x${h}: düğmelerde simge + yazı, yazı ≥ 14px ve sığıyor`, JSON.stringify(text));
+    if (w === 844) {
+      const stick = () => ph.page.evaluate(() => window.__pad?.stick ?? 0);
+      /** Kod → yön (0-31) ve kademe (0-2). */
+      const read = async () => {
+        await sleep(40);
+        const c = await stick();
+        return c ? { dir: (c - 1) % 32, lvl: Math.floor((c - 1) / 32) } : null;
+      };
+      // Parmağın bastığı yer merkez: sol yarının üç ayrı yerinde aynı kaydırma aynı sonucu verir.
+      let anywhere = true;
+      for (const [x, y] of [[60, 330], [360, 120], [200, 220]]) {
+        await ph.touch.down(1, x, y);
+        const rest = await read();
+        await ph.touch.move(1, x + 50, y);
+        const right = await read();
+        await ph.touch.up(1);
+        if (rest || right?.dir !== 0 || right.lvl !== 2) {
+          anywhere = false;
+          log(`    (${x},${y}): dokununca ${JSON.stringify(rest)}, sağa ${JSON.stringify(right)}`);
+        }
+      }
+      check(anywhere, 'sol yarının her yerinde: basılan yer merkez, kaydırınca yön');
+      await ph.touch.down(1, 200, 220);
+      const dirs = [];
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        await ph.touch.move(1, 200 + Math.cos(a) * 48, 220 + Math.sin(a) * 48);
+        dirs.push((await read())?.dir);
+      }
+      check(dirs.every((d, i) => d === i * 2), '16 yönün hepsi doğru', dirs.join(','));
+      const lvls = [];
+      for (const d of [5, 16, 32, 48]) {
+        await ph.touch.move(1, 200, 220 + d);
+        lvls.push((await read())?.lvl ?? '-');
+      }
+      check(lvls.join() === '-,0,1,2', 'şiddet: ölü bölge, yavaş, orta, tam', lvls.join());
+      // Uzağa giden parmağın merkezi peşinden gelir: ters yöne dönmek kısa sürer.
+      await ph.touch.move(1, 400, 220);
+      await sleep(40);
+      await ph.touch.move(1, 260, 220);
+      check((await read())?.dir === 16, 'uzağa kaydırınca merkez izler, geri çekince yön hemen döner');
+      // Joystick + düğme aynı anda.
+      await ph.touch.down(2, g.a.x, g.a.y);
+      await sleep(40);
+      check((await padBits(ph.page)) === B.a && (await stick()) > 0, 'joystick ile A aynı anda');
+      await ph.touch.move(2, g.b.x, g.b.y);
+      await sleep(40);
+      check((await padBits(ph.page)) === B.b && (await stick()) > 0, 'A → B kaydırınca joystick sürer');
+      await shot(ph.page, 'pad-stick-multitouch');
+      await ph.touch.up(1);
+      check((await read()) === null && (await padBits(ph.page)) === B.b, 'joystick bırakılınca sıfır, düğme sürer');
+      await ph.touch.up(2);
+      await ph.page.keyboard.down('ArrowUp');
+      await ph.page.keyboard.down('ArrowRight');
+      await sleep(40);
+      check((await padBits(ph.page)) === (B.up | B.right), 'klavye 8 yön verir');
+      await ph.page.keyboard.up('ArrowUp');
+      await ph.page.keyboard.up('ArrowRight');
+      check((await ph.page.locator('.pbtn.a .pbtn-ring').count()) === 1 && (await ph.page.locator('.pbtn.b .pbtn-ring').count()) === 0, 'doluluk halkası yalnız bildirilen düğmede');
+    }
+    await ph.ctx.close();
+  }
 }

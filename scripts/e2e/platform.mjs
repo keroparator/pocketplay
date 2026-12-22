@@ -47,11 +47,11 @@ export async function runPlatform(browser, base, { phones: count = 3 } = {}) {
   check(await waitFor(async () => (await selected()) === 1, 'sağ → 2. oyun').catch(() => false), 'yönetici sağ → seçim ilerledi');
   await press(admin, g, 'left');
   check(await waitFor(async () => (await selected()) === 0, 'sol → 1. oyun').catch(() => false), 'yönetici sol → seçim geri');
-  // Basılı tutunca tekrar (5 oyunluk rafta başa sarmaması için 650 ms tut).
+  // Basılı tutunca tekrar (4 oyunluk rafta başa sarmaması için 600 ms tut).
   {
     const [x, y] = dirPoint(g, 'right');
     await admin.touch.down(1, x, y);
-    await sleep(650);
+    await sleep(600);
     await admin.touch.up(1);
     await sleep(150);
     const n = await selected();

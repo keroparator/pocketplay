@@ -6,7 +6,7 @@
 import { check, dirPoint, log, newPhone, padGeometry, press, shot, sleep, waitFor, watchErrors } from './lib.mjs';
 
 /** Sayfanın soketlerini test edilebilir yapar: __cut(engelle) sunucu bağlantısını koparır, __cutP2P() P2P'yi. */
-function hookSockets() {
+export function hookSockets() {
   const ws = [];
   const pcs = [];
   let blocked = false;
@@ -35,7 +35,7 @@ function hookSockets() {
   window.__wsOpen = () => ws.at(-1).readyState === 1;
 }
 
-async function openRoom(browser, base, errors) {
+export async function openRoom(browser, base, errors) {
   const host = await (await browser.newContext({ viewport: { width: 960, height: 540 } })).newPage();
   watchErrors(host, 'ana ekran', errors);
   await host.goto(`${base}/`);
@@ -43,7 +43,7 @@ async function openRoom(browser, base, errors) {
   return { host, code };
 }
 
-async function join(browser, base, code, name, errors, opts = {}) {
+export async function join(browser, base, code, name, errors, opts = {}) {
   const ph = await newPhone(browser, opts);
   await ph.ctx.addInitScript(hookSockets);
   watchErrors(ph.page, name, errors);

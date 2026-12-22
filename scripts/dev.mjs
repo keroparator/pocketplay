@@ -1,4 +1,4 @@
-// Geliştirme: eşleştirme sunucusu (wrangler), oyun derleyici (watch) ve platform (vite) birlikte.
+// Geliştirme: eşleştirme sunucusu (wrangler), oyun derleyicileri (watch) ve platform (vite) birlikte.
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
@@ -8,6 +8,7 @@ mkdirSync('apps/platform/dist', { recursive: true });
 const procs = [
   ['signal', 'npx', ['wrangler', 'dev', '--port', '8787', '--ip', '0.0.0.0'], 'services/signal'],
   ['racer', 'npx', ['vite', 'build', '--watch', '--logLevel', 'warn'], 'games/racer'],
+  ['water', 'npx', ['vite', 'build', '--watch', '--logLevel', 'warn'], 'games/water'],
   ['web', 'npx', ['vite'], 'apps/platform'],
 ];
 

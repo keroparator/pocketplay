@@ -55,6 +55,8 @@ export function build() {
 
 /** wrangler dev'i (Worker + Durable Object + statik dosyalar) yerelde kaldırır. */
 export async function startServer(port = Number(process.env.PP_E2E_PORT ?? 8790)) {
+  // Paralel gruplar üst sürecin sunucusunu paylaşır (run.mjs).
+  if (process.env.PP_E2E_BASE) return { base: process.env.PP_E2E_BASE, stop() {} };
   if (!existsSync(join(ROOT, 'apps/platform/dist/index.html'))) build();
   const proc = spawn('npx', ['wrangler', 'dev', '--port', String(port), '--ip', '127.0.0.1', '--log-level', 'warn'], {
     cwd: join(ROOT, 'services/signal'),
@@ -90,8 +92,13 @@ export async function startServer(port = Number(process.env.PP_E2E_PORT ?? 8790)
 
 // ------------------------------------------------------------------ tarayıcı
 
+/**
+ * Headless tarayıcı. Çizim GPU'da (pencere yine açılmaz): yazılımla (swiftshader) oyun ~2 fps çiziyor,
+ * dokunuşlar uzayıp testler makine yüküne göre kalıyordu. GPU'suz makinede: PP_E2E_GL=swiftshader.
+ */
 export async function launch() {
-  const args = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'];
+  const gl = process.env.PP_E2E_GL ?? (existsSync('/dev/dri') ? 'gl' : 'swiftshader');
+  const args = [`--use-angle=${gl}`, '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'];
   try {
     return await chromium.launch({ headless: true, args });
   } catch (e) {
@@ -149,9 +156,10 @@ export class Touch {
     return this.send('touchEnd', id, x, y);
   }
   async tap(x, y, ms = 50, id = 99) {
-    await this.down(id, x, y);
+    // Basış süresi komutun onayını beklemez: yavaş onay kısa basışı "basılı tutma"ya çevirmesin.
+    const down = this.down(id, x, y);
     await sleep(ms);
-    await this.up(id);
+    await Promise.all([down, this.up(id)]);
   }
 }
 
@@ -174,6 +182,7 @@ export async function padGeometry(page) {
       b: r('.pbtn.b'),
       sys: r('.sys'),
       dir: r('.gp-dir'),
+      stick: r('.stick'),
     };
   });
 }

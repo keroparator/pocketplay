@@ -1,0 +1,51 @@
+/* Takım oyunlarının ortak ekran parçaları. Renkler platform token'larından (apps/platform/src/tokens.css). */
+:root {
+  --surface: #1c1c20;
+  --raised: #26262c;
+  --text: #f4f4f5;
+  --muted: #a1a1aa;
+  --accent: #ff5a36;
+  --accent-ink: #1a0b06;
+  --ok: #3ddc84;
+  --font: 'Lexend', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: clamp(11px, 1.05vw, 40px);
+}
+html, body { margin: 0; height: 100%; overflow: hidden; background: #121214; }
+canvas#c { display: block; width: 100vw; height: 100vh; }
+#hud { position: fixed; inset: 0; pointer-events: none; font-family: var(--font); color: var(--text); user-select: none; }
+.hidden { display: none !important; }
+
+kbd { display: inline-grid; place-items: center; min-width: 2.2rem; height: 2.2rem; box-sizing: border-box; padding: 0 0.5rem; border-radius: 999px; background: var(--raised); color: var(--text); font: inherit; font-weight: 800; }
+kbd.go { background: var(--accent); color: var(--accent-ink); }
+
+/* Takım seçme: 3 sütun */
+.teams { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2rem; background: rgb(18 18 20 / 0.72); }
+.tcols { display: grid; align-items: start; grid-template-columns: repeat(3, 24rem); gap: 2rem; }
+.tcol h2 { margin: 0 0 1rem; text-align: center; font-size: 2.6rem; font-weight: 800; }
+.tcol:not(.mid) { padding: 1.4rem; border-radius: 20px; background: rgb(28 28 32 / 0.94); border-top: 0.7rem solid var(--t); }
+.tcol.mid { padding: 2.1rem 1.4rem 1.4rem; }
+.tlist { display: flex; flex-direction: column; gap: 0.8rem; min-height: 19rem; }
+.tm { display: grid; grid-template-columns: 1.6rem 1fr 1.6rem; align-items: center; gap: 0.8rem; height: 4.1rem; box-sizing: border-box; padding: 0 1.1rem; border-radius: 12px; background: var(--raised); border: 3px solid transparent; font-size: 1.75rem; font-weight: 700; }
+.tm i { width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--p); }
+.tm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm b { color: var(--ok); }
+.tm.ready { border-color: var(--ok); }
+.tm.away { opacity: 0.4; }
+.tm.slot { display: grid; grid-template-columns: 1fr; place-items: center; background: none; border: 2px dashed rgb(255 255 255 / 0.16); color: var(--muted); font-size: 1.3rem; }
+/* 8 kişi ortadayken de sığsın */
+.mid .tm:nth-last-child(n + 5), .mid .tm:nth-last-child(n + 5) ~ .tm { height: 2.9rem; font-size: 1.4rem; }
+/* Boyu sabit: oyuncular taraf değiştirdikçe ekran zıplamasın */
+.mid .tlist { gap: 0.6rem; min-height: 27.4rem; }
+.tfoot { display: flex; align-items: center; gap: 2.4rem; font-size: 1.5rem; font-weight: 600; color: var(--muted); }
+.tfoot span { display: flex; align-items: center; gap: 0.5rem; }
+.tfoot .tstat { color: var(--text); font-size: 1.8rem; }
+
+/* Geri sayım ve tek kelimelik anlar */
+.big { position: absolute; inset: 0; display: grid; place-items: center; font-size: 34vh; line-height: 1; font-weight: 800; text-shadow: 0 1.2vh 0 rgb(0 0 0 / 0.3); opacity: 0; }
+.big.word { font-size: 17vh; color: var(--accent); }
+.big.on { animation: big 0.95s ease-out forwards; }
+@keyframes big { 0% { opacity: 0; transform: scale(1.4); } 18% { opacity: 1; transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: scale(0.94); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .big.on { animation-timing-function: steps(1); }
+}

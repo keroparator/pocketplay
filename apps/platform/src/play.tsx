@@ -4,7 +4,7 @@
 import './pad.css';
 import { render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { PAD_KEYS, PLAYER_COLORS, type PlayerInfo } from '@pocketplay/protocol';
+import { MAX_PLAYERS, PAD_KEYS, PLAYER_COLORS, type PlayerInfo } from '@pocketplay/protocol';
 import { goPin, rejoin, send, useSession, type RoomState, type Snap } from './pad/session';
 import { MessageScreen, NameScreen, PinScreen } from './pad/join';
 import { Banner, ColorSheet, Lobby, PlayersSheet, Toast, TopBar } from './pad/room';
@@ -36,6 +36,18 @@ function Screen({ s }: { s: Snap }) {
       <MessageScreen title="Odadan çıkarıldın" text="Yönetici seni odadan çıkardı.">
         <button type="button" class="btn primary big" onClick={rejoin}>
           Tekrar katıl
+        </button>
+        <button type="button" class="btn secondary big" onClick={() => goPin()}>
+          Başka odaya katıl
+        </button>
+      </MessageScreen>
+    );
+  }
+  if (s.status === 'full') {
+    return (
+      <MessageScreen title="Oda dolu" text={`Bir odada en fazla ${MAX_PLAYERS} kişi oynar. Yer açılınca tekrar dene.`}>
+        <button type="button" class="btn primary big" onClick={rejoin}>
+          Tekrar dene
         </button>
         <button type="button" class="btn secondary big" onClick={() => goPin()}>
           Başka odaya katıl

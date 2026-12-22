@@ -31,7 +31,10 @@ export interface ScreenGame {
   /** Platform dışında (doğrudan açılmış) çalışıyor mu? Test/klavye modu için. */
   readonly standalone: boolean;
   onStart(fn: (players: GamePlayer[]) => void): void;
-  /** Oyuncu listesi değişti (katılan, ayrılan, yönetici değişimi). */
+  /**
+   * Oyuncu listesi değişti (katılan, ayrılan, yönetici değişimi, `away`). Bağlantısı kopan oyuncu
+   * listeden hemen düşmez: bir süre `away: true` ile kalır, dönmezse listeden çıkar.
+   */
   onPlayers(fn: (players: GamePlayer[]) => void): void;
   /**
    * Bir oyuncunun pad durumu değişti. `pressed`: bu güncellemede basılan tuşlar; iki paket
@@ -189,8 +192,8 @@ export function connectScreen(): ScreenGame {
       startFns.forEach((f) => f(m.players));
     } else if (m.pp === 'settings') setSettings(m.settings);
     else if (m.pp === 'players') {
-      // Ayrılanın padi bırakılır.
-      for (const pid of pads.keys()) if (!m.players.some((p) => p.id === pid)) feed(pid, 0, null);
+      // Ayrılanın ve bağlantısı kopanın padi bırakılır.
+      for (const pid of pads.keys()) if (!m.players.some((p) => p.id === pid && !p.away)) feed(pid, 0, null);
       playersFns.forEach((f) => f(m.players));
     } else if (m.pp === 'pad') feed(m.pid, m.s | 0, Array.isArray(m.n) ? m.n : null, m.e | 0);
     else if (m.pp === 'pause') pauseFns.forEach((f) => f(!!m.on));

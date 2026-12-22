@@ -276,7 +276,7 @@ function startNet(name: string) {
         set({ stage: 'name', nameError: MSG_NAME_TAKEN, room: null });
       } else if (s === 'noroom') {
         goPin(MSG_ROOM_GONE);
-      } else if (s === 'kicked') {
+      } else if (s === 'kicked' || s === 'full') {
         stopNet();
         session.set('pp.room', null);
         set({ status: s, room: null });

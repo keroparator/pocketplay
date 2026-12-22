@@ -62,7 +62,7 @@ export function createPads(sdk: ScreenGame, ctx: PadsCtx) {
     /** Her simülasyon adımının başında: insan araçlarının girdisi pad durumundan. */
     apply(cars: Car[], now: number) {
       for (const c of cars) {
-        if (c.bot) continue;
+        if (c.bot || c.away) continue;
         const p = sdk.pad(c.id);
         c.inS = (p.right ? 1 : 0) - (p.left ? 1 : 0);
         c.inB = p.b;

@@ -158,7 +158,9 @@ let padAll: PadConfig | undefined;
 
 export const ordered = () => [...host.players.values()].sort((a, b) => a.joinedAt - b.joinedAt);
 export const connected = () => ordered().filter((p) => p.connected);
-const gamePlayers = (): GamePlayer[] => connected().map(({ id, name, color, admin }) => ({ id, name, color, admin }));
+/** Oyuna giden liste. Kopup dönmesi beklenen oyuncu (LEAVE_GRACE_MS) `away` ile listede kalır, oyundaki yeri silinmez. */
+const gamePlayers = (): GamePlayer[] =>
+  ordered().map(({ id, name, color, admin, connected: on }) => ({ id, name, color, admin, ...(on ? {} : { away: true }) }));
 
 function assignAdmin() {
   const first = connected()[0];
@@ -344,7 +346,7 @@ function onJoin(pid: string, name: string, pref?: string) {
     const ghost = [...host.players.values()].find((p) => !p.connected && nameKey(p.name) === key);
     if (ghost) dropPlayer(ghost.id);
     if (host.players.size >= MAX_PLAYERS) {
-      net.send(pid, { t: 'notice', text: 'Oda dolu (en fazla 8 kişi).' });
+      net.kick(pid, true);
       return;
     }
     host.players.set(pid, {

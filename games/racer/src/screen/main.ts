@@ -177,6 +177,17 @@ const GRID = 8;
 /** Platformda boş yerleri botlarla 8 araca tamamla (yönetici kumandadan açar/kapatır). */
 let fillBots = true;
 
+/** Kopan oyuncunun aracında hız çarpanı (bot aralığının içinde: bırakılan araç yarışı kazanmasın). */
+const AWAY_SKILL = 0.95;
+
+/** Oyuncunun bağlantısı koptu / geri geldi: araç yerinde kalır, bu sırada bot sürer. */
+function setAway(c: Car, on: boolean) {
+  if (c.away === on) return;
+  c.away = on;
+  c.skill = on ? AWAY_SKILL : 1;
+  if (phase === 'race' && c.finished == null) hud.toast(on ? `${c.name} koptu, bot sürüyor` : `${c.name} geri döndü`, c.color);
+}
+
 /** Yarışa girecek botlar: oyuncuların kullanmadığı ad ve renklerle. */
 function botList(): GamePlayer[] {
   const n = sdk.standalone ? clamp(Number(params.get('bots') ?? 3), 0, GRID - players.length) : fillBots ? Math.max(0, GRID - players.length) : 0;
@@ -262,6 +273,7 @@ function startRace() {
     c.dist = -7 - row * 7 - (i % 2) * 2.5;
     c.skill = c.bot ? 0.93 + Math.random() * 0.06 : 1;
     c.lane = (Math.random() * 2 - 1) * track.hw * 0.35;
+    if (!c.bot) setAway(c, !!p.away);
     cars.push(c);
     const v = new CarView(c, track);
     views.set(c.id, v);
@@ -330,8 +342,8 @@ function setFogScale(k: number) {
 function resultsFoot() {
   const left = Math.max(0, Math.ceil(phaseT));
   return sdk.standalone
-    ? `<b>Enter</b> tekrar · ${left} sn`
-    : `<b>${esc(adminName())}</b> A ile tekrar yarışır · menüye dönüş ${left} sn`;
+    ? `<b>Enter</b> tekrar · <b>X</b> pist seçimi · ${left} sn`
+    : `<b>${esc(adminName())}</b> A ile tekrar yarışır, B ile pist seçer · menüye dönüş ${left} sn`;
 }
 
 function standingsFoot() {
@@ -561,7 +573,7 @@ function step(dt: number) {
       c.inS = 0;
       c.inB = false;
     }
-    if ((c.bot || c.finished != null) && racing) botThink(track, c, cars, cur.rockets, cur.springs.list, dt, useItem);
+    if ((c.bot || c.away || c.finished != null) && racing) botThink(track, c, cars, cur.rockets, cur.springs.list, dt, useItem);
     const f = forced.get(c.id);
     if (f) {
       if (f.s != null) c.inS = f.s;
@@ -732,9 +744,15 @@ sdk.onStart((list) => {
 });
 sdk.onPlayers((list) => {
   players = list;
-  // Ayrılanın aracını kaldır. Yarış ortasında katılan izler, sonraki yarışa girer.
+  // Kopanın aracını bot sürer, dönünce direksiyon yine onun. Ayrılanın (süresi dolan, atılan) aracını
+  // kaldır. Yarış ortasında katılan izler, sonraki yarışa girer.
   for (const c of [...cars]) {
-    if (c.bot || players.some((p) => p.id === c.id)) continue;
+    if (c.bot) continue;
+    const p = players.find((x) => x.id === c.id);
+    if (p) {
+      setAway(c, !!p.away);
+      continue;
+    }
     const v = views.get(c.id);
     v?.root.removeFromParent();
     v?.shadow.removeFromParent();
@@ -766,7 +784,11 @@ const menu = createMenu({
     syncAll(true);
   },
   start: () => startRace(),
-  again: () => goSelect(),
+  again() {
+    cup = null;
+    startRace();
+  },
+  select: () => goSelect(),
   next: () => cupNext(),
   redraw: () => refreshSelect(),
 });

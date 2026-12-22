@@ -37,6 +37,8 @@ export interface Car {
   name: string;
   color: string;
   bot: boolean;
+  /** Oyuncunun bağlantısı koptu: dönene kadar aracı bot sürer. */
+  away: boolean;
   /** Durum */
   s: number;
   d: number;
@@ -126,7 +128,7 @@ export interface Car {
 
 export function createCar(p: { id: string; name: string; color: string }, bot: boolean): Car {
   return {
-    id: p.id, name: p.name, color: p.color, bot,
+    id: p.id, name: p.name, color: p.color, bot, away: false,
     s: 0, d: 0, psi: 0, beta: 0, v: 0, y: 0, vy: 0, air: false, airT: 0,
     dist: 0, finished: null, place: 1, steer: 0,
     inS: 0, inB: false, inAt: 0, prevB: false,

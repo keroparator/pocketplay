@@ -83,9 +83,14 @@ export class Link {
   }
 
   private async offer() {
-    const off = await this.pc.createOffer();
-    await this.pc.setLocalDescription(off);
-    if (this.pc.localDescription) this.o.sig({ sdp: this.pc.localDescription.toJSON() });
+    try {
+      const off = await this.pc.createOffer();
+      await this.pc.setLocalDescription(off);
+      if (this.pc.localDescription) this.o.sig({ sdp: this.pc.localDescription.toJSON() });
+    } catch (err) {
+      // Teklif hazırlanırken bağlantı kapatıldıysa (ör. oda dolu) sorun değil.
+      if (!this.closed) console.warn('[net] teklif oluşturulamadı', err);
+    }
   }
 
   async handle(d: SigData) {
@@ -161,6 +166,8 @@ export class HostNet {
   private ws?: WebSocket;
   private links = new Map<string, Link>();
   private names = new Map<string, string>();
+  /** Sunucu bağlantısı kopmuş ama P2P'si süren kumandalar: P2P de düşene kadar ayrılmış sayılmaz. */
+  private gone = new Set<string>();
   private rtts = new Map<string, number>();
   private room: RoomInfo | null;
   private retries = 0;
@@ -233,8 +240,9 @@ export class HostNet {
       if (m.resumed) {
         // Sunucunun bildiği kumandalarla eşitle: kopukken gidenler ayrılır, gelenler katılır.
         const live = new Map<string, { name: string; color?: string }>((m.pids ?? []).map((x: any) => [x.pid, x]));
-        for (const pid of [...this.links.keys()]) if (!live.has(pid)) this.drop(pid);
+        for (const pid of [...this.links.keys()]) if (!live.has(pid)) this.lost(pid);
         for (const [pid, { name, color }] of live) {
+          this.gone.delete(pid); // biz kopukken sunucuya geri dönmüş olabilir
           if (!this.links.has(pid)) this.add(pid, name, color);
           else if (this.links.get(pid)!.kind !== 'p2p') this.relink(pid);
         }
@@ -246,7 +254,7 @@ export class HostNet {
     } else if (m.ev === 'join') {
       this.add(m.pid, m.name, typeof m.color === 'string' ? m.color : undefined);
     } else if (m.ev === 'leave') {
-      this.drop(m.pid);
+      this.lost(m.pid);
     } else if (m.from) {
       if (m.sig) void this.links.get(m.from)?.handle(m.sig);
       if (m.m) this.onMsg(m.from, m.m);
@@ -260,18 +268,29 @@ export class HostNet {
       sig: (d) => this.raw({ to: pid, sig: d }),
       relay: (x) => this.raw({ to: pid, m: x }),
       msg: (x) => this.onMsg(pid, x as CtrlMsg),
-      kind: (k) => this.h.link(pid, k),
+      kind: (k) => {
+        if (k !== 'p2p' && this.gone.has(pid)) this.drop(pid);
+        else this.h.link(pid, k);
+      },
     });
     this.links.set(pid, link);
   }
 
   private add(pid: string, name: string, color?: string) {
+    this.gone.delete(pid);
     this.newLink(pid);
     this.names.set(pid, name);
     this.h.join(pid, name, color);
   }
 
+  /** Kumandanın sunucu bağlantısı gitti. P2P sürüyorsa oyun oradan devam eder, telefon arkada yeniden bağlanır. */
+  private lost(pid: string) {
+    if (this.links.get(pid)?.kind === 'p2p') this.gone.add(pid);
+    else this.drop(pid);
+  }
+
   private drop(pid: string) {
+    this.gone.delete(pid);
     this.links.get(pid)?.close();
     this.links.delete(pid);
     this.rtts.delete(pid);
@@ -286,9 +305,13 @@ export class HostNet {
     this.h.link(pid, 'connecting');
   }
 
-  /** Oyuncuyu odadan çıkar. leave olayı gelmez; çağıran oyuncuyu kendisi siler. */
-  kick(pid: string) {
-    this.raw({ kick: pid });
+  /**
+   * Oyuncuyu odadan çıkar. leave olayı gelmez; çağıran oyuncuyu kendisi siler.
+   * full: oda dolu olduğu için alınmadı (telefon "Odadan çıkarıldın" yerine "Oda dolu" gösterir).
+   */
+  kick(pid: string, full = false) {
+    this.raw({ kick: pid, full });
+    this.gone.delete(pid);
     this.links.get(pid)?.close();
     this.links.delete(pid);
     this.rtts.delete(pid);
@@ -346,6 +369,7 @@ export type ControllerStatus =
   | 'noroom'
   | 'closed'
   | 'kicked'
+  | 'full'
   | 'nametaken';
 
 export interface ControllerHandlers {
@@ -366,7 +390,7 @@ export async function checkRoom(code: string, name = '', pid = ''): Promise<{ ok
   }
 }
 
-const FINAL: ControllerStatus[] = ['noroom', 'closed', 'kicked', 'nametaken'];
+const FINAL: ControllerStatus[] = ['noroom', 'closed', 'kicked', 'full', 'nametaken'];
 
 export class ControllerNet {
   kind: LinkKind = 'connecting';
@@ -452,8 +476,8 @@ export class ControllerNet {
     ws.onclose = () => {
       if (this.dead || ws !== this.ws) return;
       this.retries++;
-      if (this.retries > 40) {
-        // Uzun süre bağlanamadı; sayfa görünür olunca resume() yeniden dener.
+      if (this.retries > 40 && this.kind !== 'p2p') {
+        // Uzun süre bağlanamadı (P2P sürüyorsa oyun da sürer, denemeye devam); sayfa görünür olunca resume() yeniden dener.
         this.setStatus('closed');
         return;
       }

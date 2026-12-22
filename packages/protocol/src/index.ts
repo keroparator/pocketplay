@@ -227,6 +227,8 @@ export interface GamePlayer {
   color: string;
   /** Odanın yöneticisi (oyun içi menüyü o gezer). */
   admin?: boolean;
+  /** Bağlantısı koptu, kısa süre geri dönmesi bekleniyor. Oyun yerini korur (ör. aracını bot sürer). */
+  away?: boolean;
 }
 
 export type BridgeToScreenGame =

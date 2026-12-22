@@ -224,18 +224,20 @@ export class Room extends DurableObject<Env> {
     const a = ws.deserializeAttachment() as Attachment;
     if (a.replaced) return;
     if (a.role === 'host') {
-      let msg: { to?: string; kick?: string };
+      let msg: { to?: string; kick?: string; full?: boolean };
       try {
         msg = JSON.parse(data);
       } catch {
         return;
       }
       if (typeof msg.kick === 'string') {
+        // full: oda dolu, host oyuncuyu almadı.
+        const ev = msg.full ? 'full' : 'kicked';
         for (const t of this.ctx.getWebSockets(`c:${msg.kick}`)) {
           t.serializeAttachment({ ...(t.deserializeAttachment() as Attachment), replaced: true });
-          this.trySend(t, '{"ev":"kicked"}');
+          this.trySend(t, JSON.stringify({ ev }));
           try {
-            t.close(4003, 'kicked');
+            t.close(4003, ev);
           } catch {
             /* yoksay */
           }

@@ -1,5 +1,5 @@
 // Kumanda oturumu: katılma akışı + ControllerNet. Bileşenlerden bağımsız küçük bir mağaza.
-import { useEffect, useState } from 'preact/hooks';
+import { useLayoutEffect, useState } from 'preact/hooks';
 import { ControllerNet, checkRoom, type ControllerStatus } from '@pocketplay/net';
 import { CODE_RE, PLAYER_COLORS, type CtrlMsg, type HostMsg, type LinkKind, type Phase } from '@pocketplay/protocol';
 import { watchVersion } from '../version';
@@ -159,7 +159,8 @@ function set(patch: Partial<Snap>) {
 
 export function useSession(): Snap {
   const [, force] = useState(0);
-  useEffect(() => {
+  // useLayoutEffect: ilk çizimle abonelik arasında değişiklik kaçmasın (bkz. screen/hooks.ts).
+  useLayoutEffect(() => {
     const f = () => force((n) => n + 1);
     subs.add(f);
     return () => void subs.delete(f);

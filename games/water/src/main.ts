@@ -1,6 +1,6 @@
 // Su Savaşı — ana ekran. Akış: menü → takım seçme → geri sayım → maç → sonuç (A rövanş, B takımlar).
 // Doğrudan açılış (platformsuz): screen.html?humans=N (1. klavye) &bots=0|1 &auto=1 (hemen maç).
-import { connectScreen, type GamePlayer, type PadConfig, type PadKey } from '@pocketplay/sdk';
+import { connectScreen, type GamePlayer, type PadKey } from '@pocketplay/sdk';
 import { PLAYER_COLORS } from '@pocketplay/protocol';
 import { Roster, TeamSelect, TeamView } from '@pocketplay/arena';
 import { botInput } from './bots';
@@ -15,14 +15,6 @@ type Phase = 'menu' | 'teams' | 'match' | 'results';
 const STEP = 1 / 120;
 /** Sonuç açılınca elde kalan ateş basışı rövanşı başlatmasın. */
 const RESULT_GUARD = 0.6;
-
-const MENU_PAD: PadConfig = { dpad: '8way' };
-/** Maç boyunca hiç değişmez. */
-const MATCH_PAD: PadConfig = {
-  dpad: 'stick',
-  a: { icon: 'drop', label: 'Ateş', size: 'lg' },
-  b: { icon: 'roll', label: 'Yuvarlan', size: 'sm' },
-};
 
 const params = new URLSearchParams(location.search);
 const sdk = connectScreen();
@@ -53,7 +45,7 @@ view.setMap(LARGE);
 function setPhase(p: Phase) {
   phase = p;
   phaseT = 0;
-  sdk.setPad('*', p === 'match' ? MATCH_PAD : MENU_PAD);
+  sdk.setPad(p === 'match' ? 'stick' : 'dpad');
   teamView.show(p === 'teams');
   if (p === 'teams') teamView.render(select);
   if (p === 'menu' || p === 'teams') {
@@ -186,7 +178,6 @@ function draw(dt: number) {
   if (sim) handleEvents();
   view.frame(sim ?? idle, dt);
   hud.match(phase === 'match' ? sim : null, view);
-  if (sim && phase === 'match') for (const f of sim.fighters) if (!f.slot.bot && !f.slot.away) sdk.setFill(f.slot.id, 'a', f.tank / T.TANK);
 }
 
 // ------------------------------------------------------------------ bağlantı

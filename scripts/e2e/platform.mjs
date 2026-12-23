@@ -187,7 +187,6 @@ export async function runPlatform(browser, base, { phones: count = 3 } = {}) {
   await racer((pid) => {
     const c = window.__racer.cars.find((x) => x.id === pid);
     c.item = 'turbo';
-    window.__racer.syncAll(true);
   }, pid2);
   await sleep(200);
   check(await facesOn(p2.page), 'eşya alınca A değişmez (ikon yok, eşya ana ekranda)');
@@ -210,7 +209,6 @@ export async function runPlatform(browser, base, { phones: count = 3 } = {}) {
     check(await waitFor(async () => (await car(pid3))?.s === 0, 'aktarım bırak').catch(() => false), 'aktarımda bırakma');
     await racer((pid) => {
       window.__racer.cars.find((x) => x.id === pid).item = 'shield';
-      window.__racer.syncAll(true);
     }, pid3);
     const u3 = await racer(() => window.__racer.stats.uses);
     // Çok kısa basış: aynı 50 ms penceresinde bas-bırak (yalnız sayaç taşır).

@@ -1,20 +1,19 @@
 // Oyun iframe köprüsü: platform ↔ ana ekran oyunu (postMessage).
 import {
+  PAD_LAYOUTS,
   settingsToQuery,
   type BridgeFromScreenGame,
   type BridgeToScreenGame,
   type GamePlayer,
-  type PadConfig,
+  type PadLayout,
   type Settings,
 } from '@pocketplay/protocol';
 
 export interface GameFrameHandlers {
   players(): GamePlayer[];
   settings(): Settings;
-  /** Oyun bir oyuncunun (ya da '*' herkesin) kumanda görünümünü bildirdi. */
-  setPad(to: string, cfg: PadConfig): void;
-  /** Oyun bir düğmenin doluluğunu bildirdi (0-1). */
-  fill(to: string, k: 'a' | 'b', v: number): void;
+  /** Oyun kumanda düzenini seçti (bilinmeyen değer buraya gelmez). */
+  setPad(layout: PadLayout): void;
   buzz(to: string, p: number | number[]): void;
   end(results: unknown): void;
   /** Ana ekranda kullanıcı etkileşimi oldu mu (ses başlatılabilir mi). */
@@ -30,8 +29,7 @@ export class GameFrame {
     const m = e.data as BridgeFromScreenGame;
     if (!m || typeof m !== 'object') return;
     if (m.pp === 'ready') this.post({ pp: 'init', players: this.h.players(), settings: this.h.settings(), audio: this.h.audio() });
-    else if (m.pp === 'setpad' && typeof m.to === 'string' && m.cfg && typeof m.cfg === 'object') this.h.setPad(m.to, m.cfg);
-    else if (m.pp === 'fill' && typeof m.to === 'string' && (m.k === 'a' || m.k === 'b') && Number.isFinite(m.v)) this.h.fill(m.to, m.k, m.v);
+    else if (m.pp === 'setpad' && PAD_LAYOUTS.includes(m.layout)) this.h.setPad(m.layout);
     else if (m.pp === 'buzz' && typeof m.to === 'string') this.h.buzz(m.to, m.p);
     else if (m.pp === 'end') this.h.end(m.results);
     else if (m.pp === 'gesture') this.h.gesture();

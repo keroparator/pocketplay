@@ -1,7 +1,7 @@
 // Kumanda oturumu: katılma akışı + ControllerNet. Bileşenlerden bağımsız küçük bir mağaza.
 import { useEffect, useState } from 'preact/hooks';
 import { ControllerNet, checkRoom, type ControllerStatus } from '@pocketplay/net';
-import { CODE_RE, PLAYER_COLORS, type CtrlMsg, type HostMsg, type LinkKind, type PadFill, type Phase } from '@pocketplay/protocol';
+import { CODE_RE, PLAYER_COLORS, type CtrlMsg, type HostMsg, type LinkKind, type Phase } from '@pocketplay/protocol';
 import { watchVersion } from '../version';
 
 export type RoomState = Extract<HostMsg, { t: 'state' }>;
@@ -157,23 +157,6 @@ function set(patch: Partial<Snap>) {
   subs.forEach((f) => f());
 }
 
-// Düğme doluluğu saniyede birkaç kez gelir; ayrı kanal, yalnız halkayı çizen bileşen yenilenir.
-let fill: PadFill = {};
-const fillSubs = new Set<() => void>();
-export function setFill(patch: PadFill | undefined) {
-  fill = patch ? { ...fill, ...patch } : {};
-  fillSubs.forEach((f) => f());
-}
-export function useFill(key: 'a' | 'b'): number | undefined {
-  const [, force] = useState(0);
-  useEffect(() => {
-    const f = () => force((n) => n + 1);
-    fillSubs.add(f);
-    return () => void fillSubs.delete(f);
-  }, []);
-  return fill[key];
-}
-
 export function useSession(): Snap {
   const [, force] = useState(0);
   useEffect(() => {
@@ -236,7 +219,6 @@ function stopNet() {
 
 function onRoomState(m: RoomState) {
   if (m.settings) setVibration(m.settings.vibration);
-  setFill(m.fill);
   const me = m.players.find((p) => p.id === snap.pid);
   if (me) {
     if (wantColor === me.color) {
@@ -281,7 +263,6 @@ function startNet(name: string) {
       if (m.t === 'state') onRoomState(m);
       else if (m.t === 'notice') showNotice(m.text);
       else if (m.t === 'rtt') set({ rtt: { ms: m.ms, link: m.link } });
-      else if (m.t === 'fill') setFill({ [m.k]: m.v });
       else if (m.t === 'buzz') buzz(m.p);
     },
     link(k) {

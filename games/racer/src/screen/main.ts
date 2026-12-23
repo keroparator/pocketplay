@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { connectScreen, type GamePlayer } from '@pocketplay/sdk';
 import { PLAYER_COLORS } from '@pocketplay/protocol';
-import type { ItemKind, PadState, RacePhase, ScreenMsg, TrackInfo } from '../protocol';
+import type { ItemKind, ScreenMsg } from '../protocol';
 import { Track, type TrackDef } from './track';
 import { city } from './tracks/city';
 import { forest } from './tracks/forest';
@@ -41,7 +41,6 @@ const sdk = connectScreen();
 let Q: Quality = qualityProfile(sdk.settings().quality);
 /** Pist listesi (menü sırası): şehir, orman, karlı (Paket 9). Kupa yarış sayısı min(3, pist sayısı). */
 const DEFS: TrackDef[] = [city, forest, snow];
-const TRACKS: TrackInfo[] = DEFS.map((d) => d.info);
 const COUNTDOWN = 3;
 /** İlk bitirenden sonra herkes (botlar dahil) beklenir; bu süre yalnız güvenlik ağı (telefonu bırakan,
  *  takılan oyuncu). Önceden 20 sn ve yalnız insanlar bekleniyordu: tek insan botlarla oynarken o bitirince
@@ -208,8 +207,14 @@ function send(c: Car | string, m: ScreenMsg) {
 }
 
 // ------------------------------------------------------------------ akış
+/** Kumanda düzeni yalnız faza bağlı: açılış turu, sayım ve yarışta ← / →; menü ve tablolarda (↑↓ ister) D-pad. */
+function setPhase(p: Phase) {
+  phase = p;
+  sdk.setPad(p === 'intro' || p === 'countdown' || p === 'race' ? 'lr' : 'dpad');
+}
+
 function goSelect() {
-  phase = 'select';
+  setPhase('select');
   menu.reset();
   loadTrack(sel);
   clearCars();
@@ -220,7 +225,6 @@ function goSelect() {
   hud.clearEvents();
   refreshSelect();
   camera.snap();
-  syncAll(true);
 }
 
 function refreshSelect() {
@@ -292,7 +296,7 @@ function startRace() {
   introIdx = -1;
   introAt = performance.now();
   endAt = null;
-  phase = 'intro';
+  setPhase('intro');
   phaseT = INTRO_TIME;
   hud.hideSelect();
   podium.hide();
@@ -309,7 +313,6 @@ function startRace() {
   camera.snap();
   events.emit('intro', { track: cur.track.def.info.id });
   if (params.get('intro') === '0') skipIntro(true);
-  syncAll(true);
 }
 
 /** Açılış turunu bitir: doğrudan geri sayıma (kamera yarış pozuna atlar). */
@@ -321,14 +324,13 @@ function skipIntro(force = false) {
 }
 
 function startCountdown() {
-  phase = 'countdown';
+  setPhase('countdown');
   phaseT = COUNTDOWN;
   lastCount = 0;
   hud.intro(null);
   hud.setTagsBig(false);
   hud.setPanelsVisible(true);
   setFogScale(1);
-  syncAll(true);
 }
 
 function setFogScale(k: number) {
@@ -362,17 +364,16 @@ function endRace() {
   hud.clearEvents();
   events.emit('raceEnd', { results });
   if (cup) return showStandings(ranked);
-  phase = 'results';
+  setPhase('results');
   phaseT = RESULTS_TIME;
   podium.show(results, { title: cur.track.def.info.title, env: cur.track.def.env, foot: resultsFoot() });
-  syncAll(true);
 }
 
 /** Kupa: yarış puanlarını işle, ara tabloyu aç (bitiremeyenler kalan sıralarına göre puan alır). */
 function showStandings(ranked: Car[]) {
   const c = cup!;
   c.rows = applyRace(c.rows, c.race, ranked.map((x) => ({ id: x.id, name: x.name, color: x.color, place: x.place, bot: x.bot })));
-  phase = 'standings';
+  setPhase('standings');
   phaseT = STANDINGS_TIME;
   const rows = c.rows.map(({ id, name, color, bot, pts, gained, rank, prevRank }) => ({ id, name, color, bot, pts, gained, rank, prevRank }));
   const races = c.order.length;
@@ -383,7 +384,6 @@ function showStandings(ranked: Car[]) {
     foot: standingsFoot(),
   });
   events.emit('cupStanding', { race: c.race + 1, races, rows, next: last ? null : DEFS[c.order[c.race + 1]].info.id });
-  syncAll(true);
 }
 
 /** Ara tablodan sonra: sıradaki yarış ya da kupa kürsüsü (yönetici A ya da süre). */
@@ -398,18 +398,17 @@ function cupNext() {
 
 function cupFinish() {
   const c = cup!;
-  phase = 'results';
+  setPhase('results');
   phaseT = RESULTS_TIME;
   const entries = rankCup(c.rows).map((r) => ({ id: r.id, name: r.name, color: r.color, place: r.rank, time: null, value: `${r.pts} puan` }));
   results = entries.map(({ id, name, color, place }) => ({ id, name, color, place, time: null }));
   events.emit('cupEnd', { entries });
   podium.show(entries, { title: 'Kupa', env: cur.track.def.env, foot: resultsFoot() });
-  syncAll(true);
 }
 
 function finishGame() {
   if (sdk.standalone) return goSelect();
-  phase = 'done';
+  setPhase('done');
   const pts = new Map(cup?.rows.map((r) => [r.id, r.pts]));
   sdk.end(results.map((r) => ({ id: r.id, place: r.place, time: r.time, ...(cup ? { pts: pts.get(r.id) ?? 0 } : {}) })));
 }
@@ -440,7 +439,6 @@ function useItem(c: Car | undefined) {
     c.activeMax = SHIELD_TIME;
   } else giveBoost(c, 'turbo');
   events.emit('item', { id: c.id, kind, action: 'use' });
-  syncOne(c.id, true);
 }
 
 function giveItem(c: Car) {
@@ -451,7 +449,6 @@ function giveItem(c: Car) {
   particles.burst(c.pos.clone().setY(c.pos.y + 1.5), 0xffc933, 10, 6, 0.6, 0.5, 1);
   send(c, { got: kind });
   events.emit('item', { id: c.id, kind, action: 'got' });
-  syncOne(c.id, true);
 }
 
 // ------------------------------------------------------------------ olaylar
@@ -468,7 +465,6 @@ function onPhys(e: PhysEvent) {
   } else if (e.type === 'fall') {
     stats.falls++;
     hud.toast(`${c.name} düştü!`, c.color);
-    syncOne(c.id, true);
   } else if (e.type === 'scrape') {
     particles.sparkBurst(c.pos.clone().setY(c.pos.y + 0.6), 0xffc04a, 8, 9, 0.7);
   }
@@ -544,13 +540,11 @@ function step(dt: number) {
       lastCount = n;
       hud.countdown(n);
       events.emit('countdown', { n });
-      syncAll(true);
     }
     if (phaseT <= 0) {
-      phase = 'race';
+      setPhase('race');
       hud.countdown(0);
       events.emit('go', {});
-      syncAll(true);
     }
   } else if (phase === 'race') raceTime += dt;
   else if (phase === 'results') {
@@ -605,7 +599,6 @@ function step(dt: number) {
       if (finishCount === 1) hud.banner(`${c.name} kazandı!`, false, 2.2);
       events.emit('finish', { id: c.id, name: c.name, place: c.place, time: raceTime, bot: c.bot });
       particles.burst(c.pos.clone().setY(c.pos.y + 2), 0xffc933, 30, 12, 1, 1, 1.2);
-      syncOne(c.id, true);
       continue;
     }
     const lap = lapOf(c);
@@ -652,7 +645,6 @@ function catchUpCheck(dt: number) {
       c.catchCd = CATCHUP_COOLDOWN;
       stats.catchups++;
       hud.toast(`${c.name} gruba geri getirildi`, c.color);
-      syncOne(c.id, true);
     }
   }
 }
@@ -684,59 +676,6 @@ function catchUpPlace(c: Car) {
   c.respawnV = clamp(vSum / pack.length, RESPAWN_V, MAX_SPEED);
 }
 
-// ------------------------------------------------------------------ kumanda eşitleme
-const lastSent = new Map<string, { json: string; at: number }>();
-let syncTimer = 0;
-
-function padState(id: string): PadState {
-  const c = carById(id);
-  // Kupa ara tablosu kumandada sonuç gibi: yalnız yöneticinin A'sı (devam).
-  const ph: RacePhase = phase === 'intro' ? 'countdown' : phase === 'done' || phase === 'standings' ? 'results' : phase;
-  const st: PadState = {
-    phase: ph,
-    admin: id === adminId(),
-    place: c?.place ?? 0,
-    n: cars.length,
-    lap: c ? lapOf(c) : 0,
-    laps: LAPS,
-    item: c?.item ?? null,
-  };
-  if (phase === 'select') {
-    st.tracks = TRACKS;
-    st.sel = sel;
-    st.bots = fillBots;
-    st.botN = botList().length;
-  }
-  if (phase === 'intro') {
-    st.count = 3;
-    st.intro = true;
-  }
-  if (phase === 'countdown') st.count = Math.max(1, Math.ceil(phaseT));
-  if (c) {
-    const active = c.shield > 0 ? 'shield' : c.turbo > 0 ? 'turbo' : null;
-    st.active = active;
-    if (active) st.activeT = Math.round(((active === 'shield' ? c.shield / SHIELD_TIME : c.turbo / Math.max(0.1, c.activeMax)) * 10)) / 10;
-    if (c.finished != null) st.fin = c.place;
-    if (c.respawn > 0) st.respawn = true;
-  }
-  return st;
-}
-
-function syncOne(id: string, force = false) {
-  const st = padState(id);
-  const json = JSON.stringify(st);
-  const last = lastSent.get(id);
-  const now = performance.now();
-  if (!force && last && last.json === json && now - last.at < 450) return;
-  if (last && last.json === json && now - last.at < 100) return;
-  lastSent.set(id, { json, at: now });
-  pads.show(id, st);
-}
-
-function syncAll(force = false) {
-  for (const p of players) syncOne(p.id, force);
-}
-
 // ------------------------------------------------------------------ platform bağlantısı
 sdk.onStart((list) => {
   players = list;
@@ -760,7 +699,6 @@ sdk.onPlayers((list) => {
     cars = cars.filter((x) => x !== c);
   }
   refreshSelect();
-  syncAll(true);
 });
 // Ortak kumanda: pad → araç/eşya/menü (input.ts), oyun menüsü (menu.ts).
 const menu = createMenu({
@@ -770,18 +708,15 @@ const menu = createMenu({
   toggleMode() {
     mode = mode === 'cup' ? 'single' : 'cup';
     refreshSelect();
-    syncAll(true);
   },
   track(dir) {
     sel = (sel + dir + DEFS.length) % DEFS.length;
     loadTrack(sel);
     refreshSelect();
-    syncAll(true);
   },
   toggleBots() {
     fillBots = !fillBots;
     refreshSelect();
-    syncAll(true);
   },
   start: () => startRace(),
   again() {
@@ -903,11 +838,6 @@ function render(dt: number) {
       return { id: c.id, color: c.color, x, y, lead: c.place === 1 };
     }));
   }
-  syncTimer -= dt;
-  if (syncTimer <= 0) {
-    syncTimer = 0.1;
-    syncAll();
-  }
   gfx.draw(scene, camera.cam);
 }
 
@@ -946,7 +876,6 @@ requestAnimationFrame(frame);
     cupNext: () => cupNext(),
     get fillBots() { return fillBots; },
     get menuRow() { return menu.row; },
-    syncAll,
     get cars() { return cars; },
     get track() { return cur.track; },
     get raceTime() { return raceTime; },

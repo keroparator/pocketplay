@@ -2,10 +2,9 @@
 // Girdi: ←→ direksiyon (steer -1/0/1), B fren (drift = B + yön, fizik tarafında), A eşya
 // (eşya yoksa basış boşa gider). Menü fazlarında (seçim, kupa ara tablosu, sonuç) yöneticinin
 // basışları oyun menüsüne gider; açılış turunda yöneticinin A'sı (B de) turu atlar.
-// Çıkış: kumanda düzeni (sürüşte yalnız büyük ← / →, menülerde 8 yön; A/B hep aynı görünür,
-// oyun söndürmez) ve oyuncu olaylarından titreşim.
-import type { PadConfig, ScreenGame } from '@pocketplay/sdk';
-import type { PadState, ScreenMsg } from '../protocol';
+// Çıkış: oyuncu olaylarından titreşim. Kumanda düzenini faz belirler (main.ts setPhase).
+import type { ScreenGame } from '@pocketplay/sdk';
+import type { ScreenMsg } from '../protocol';
 import type { Car } from './physics';
 import type { Menu } from './menu';
 
@@ -22,17 +21,6 @@ export interface PadsCtx {
   pause(on: boolean): void;
   /** Açılış turunu atla (yalnız yönetici). */
   skipIntro(): void;
-}
-
-const DRIVE: PadConfig = { dpad: 'lr' };
-const MENU: PadConfig = { dpad: '8way' };
-
-/**
- * Oyuncu durumu → kumanda düzeni. Pist/mod seçimi ↑↓ ister: 8 yön. Açılış turu, geri sayım ve
- * yarış (izleyen ve bitiren dahil, düzen yarış boyunca oynamasın) sol / sağ.
- */
-export function padConfig(st: PadState): PadConfig {
-  return st.phase === 'select' || st.phase === 'results' ? MENU : DRIVE;
 }
 
 /** Oyuncu olayı → titreşim deseni (önceki kumandadakiyle aynı). */
@@ -68,10 +56,6 @@ export function createPads(sdk: ScreenGame, ctx: PadsCtx) {
         c.inB = p.b;
         c.inAt = now; // bayat pad SDK'da bırakılır
       }
-    },
-    /** Oyuncu durumunu kumandaya yansıt (SDK aynı ayarı tekrar göndermez). */
-    show(id: string, st: PadState) {
-      sdk.setPad(id, padConfig(st));
     },
     /** Oyuncu olayı (isabet, kutu, iniş, son tur, bitiş). */
     event(id: string, m: ScreenMsg) {

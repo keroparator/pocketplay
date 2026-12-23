@@ -1,6 +1,6 @@
 // Oyun SDK'sı. Oyunlar platforma gömülmez: ana ekranda iframe içinde çalışır ve platformla
-// yalnız bu SDK (postMessage) üzerinden konuşur. Telefondaki kumandayı platform çizer; oyun hangi
-// parçaları istediğini bildirir (yön parçası, A/B düğmelerinin simgesi, yazısı, boyu) ve pad durumunu okur.
+// yalnız bu SDK (postMessage) üzerinden konuşur. Telefondaki kumandayı platform çizer: sağda hep aynı
+// A ve B; oyun yalnız sol tarafın yönlendirme tarzını seçer ve pad durumunu okur.
 
 import {
   DEFAULT_SETTINGS,
@@ -13,8 +13,6 @@ import {
   type BridgeFromScreenGame,
   type BridgeToScreenGame,
   type GamePlayer,
-  type PadButton,
-  type PadConfig,
   type PadKey,
   type PadLayout,
   type PadState,
@@ -24,14 +22,11 @@ import {
 } from '@pocketplay/protocol';
 import { onFirstGesture } from './audio';
 
-export type { GamePlayer, GraphicsQuality, PadButton, PadConfig, PadKey, PadLayout, PadState, Settings, Stick };
+export type { GamePlayer, GraphicsQuality, PadKey, PadLayout, PadState, Settings, Stick };
 export { DEFAULT_SETTINGS, PAD_KEYS, PAD_NONE };
 
 /** Bu kadar süre paket gelmeyen pad bırakılmış sayılır (telefon koptu, sekme arka planda). */
 const PAD_STALE_MS = 1000;
-/** Düğme doluluğu bu kadar basamakla ve en sık bu aralıkla gider (aktarım kotası). */
-const FILL_STEPS = 20;
-const FILL_MS = 200;
 
 export interface ScreenGame {
   /** Platform dışında (doğrudan açılmış) çalışıyor mu? Test/klavye modu için. */
@@ -57,18 +52,12 @@ export interface ScreenGame {
    */
   stick(pid: string): Readonly<Stick>;
   /**
-   * Kumandayı seç. `dpad`: `'8way'` (varsayılan) 8 yönlü D-pad, `'lr'` yalnız büyük ← / →,
-   * `'stick'` analog joystick. `a` / `b`: düğmenin simgesi (`PAD_ICONS`), yazısı ve boyu; verilmezse
-   * harfi yazar. Kural: düğmenin yazısı ve simgesi maç içinde değişmez; oyun düğme söndürmez,
-   * kullanmadığı basışı yok sayar. '*' herkese (sonradan katılanlar dahil). Aynı ayar tekrar
-   * gönderilmez; her karede çağırmak serbest. Oyundan menüye dönünce platform düzenine döner.
+   * Kumandanın sol tarafını seç: `'dpad'` (varsayılan) 8 yönlü D-pad, `'lr'` yalnız büyük ← / →,
+   * `'stick'` analog joystick. Odadaki herkese gider, sonradan katılan da alır. Sağdaki A ve B her
+   * oyunda aynıdır; oyun kullanmadığı basışı yok sayar. Aynı düzen tekrar gönderilmez. Oyundan
+   * menüye dönünce platform `'dpad'`e döner.
    */
-  setPad(pid: string | '*', cfg: PadConfig): void;
-  /**
-   * Düğmenin çevresinde doluluk göster (0-1, ör. kalan su). Kademelendirilir ve en fazla 5 Hz
-   * gider; her karede çağırmak serbest.
-   */
-  setFill(pid: string, key: 'a' | 'b', value: number): void;
+  setPad(layout: PadLayout): void;
   /** Telefonu titret (navigator.vibrate biçimi). Platform titreşim ayarına uyar. */
   vibrate(pid: string | '*', p: number | number[]): void;
   /** Yönetici sistem tuşuyla oyunu duraklattı / devam ettirdi. */
@@ -159,9 +148,7 @@ export function connectScreen(): ScreenGame {
     unlockAudio();
   });
   const pads = new Map<string, PadSlot>();
-  const sentCfg = new Map<string, string>();
-  /** `pid|tuş` → doluluk basamağı: istenen, gönderilen ve son gönderim zamanı. */
-  const fills = new Map<string, { want: number; sent: number; at: number }>();
+  let sentLayout: PadLayout | undefined;
   const post = (m: BridgeFromScreenGame) => {
     if (!standalone) window.parent.postMessage(m, '*');
   };
@@ -240,27 +227,10 @@ export function connectScreen(): ScreenGame {
       const l = Math.hypot(x, y) || 1;
       return { x: x / l, y: y / l };
     },
-    setFill(pid, key, value) {
-      const id = `${pid}|${key}`;
-      // Yukarı yuvarlanmaz: 0 gerçekten boş, 1 gerçekten dolu.
-      const want = Math.floor(Math.min(1, Math.max(0, value)) * FILL_STEPS + 1e-6);
-      let f = fills.get(id);
-      if (!f) fills.set(id, (f = { want, sent: -1, at: -Infinity }));
-      f.want = want;
-      const now = performance.now();
-      if (f.want === f.sent || now - f.at < FILL_MS) return;
-      f.sent = f.want;
-      f.at = now;
-      post({ pp: 'fill', to: pid, k: key, v: f.sent / FILL_STEPS });
-    },
-    setPad(pid, cfg) {
-      const json = JSON.stringify(cfg);
-      if (pid === '*') {
-        if (sentCfg.get('*') === json && sentCfg.size === 1) return;
-        sentCfg.clear();
-      } else if (sentCfg.get(pid) === json) return;
-      sentCfg.set(pid, json);
-      post({ pp: 'setpad', to: pid, cfg });
+    setPad(layout) {
+      if (layout === sentLayout) return;
+      sentLayout = layout;
+      post({ pp: 'setpad', layout });
     },
     vibrate(pid, p) {
       if (standalone) {

@@ -1,24 +1,24 @@
 // Kumanda (telefon yatay): solda yön alanı (sol yarının tamamı dokunma alanı), sağda A ve B, üst
-// ortada sistem tuşu. Parçaları oyun seçer (PadConfig): yön = 8 yönlü D-pad (varsayılan, platform
-// menüsü hep bu), büyük ← / → ya da analog joystick; düğmelerin simgesi, yazısı ve boyu.
+// ortada sistem tuşu. Oyun yalnız sol tarafı seçer (PadLayout): 8 yönlü D-pad (varsayılan, platform
+// menüsü hep bu), büyük ← / → ya da analog joystick. A ve B her yerde aynı.
 // Dokunma mantığı DOM'a doğrudan yazar (her harekette Preact çizimi yok).
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { PAD_KEYS, STICK_DIRS, stickCode, type LinkKind, type PadButton, type PadConfig, type PadKey, type PadLayout, type PlayerInfo } from '@pocketplay/protocol';
-import { buzz, useFill, type RoomState } from './session';
+import { PAD_KEYS, STICK_DIRS, stickCode, type LinkKind, type PadKey, type PadLayout, type PlayerInfo } from '@pocketplay/protocol';
+import { buzz, type RoomState } from './session';
 import { Avatar, ColorPicker, LinkBadge } from './room';
-import { IconCrown, IconPause, IconRotate, IconUsers, PAD_ICON } from './icons';
+import { IconCrown, IconPause, IconRotate, IconUsers } from './icons';
 
-export interface PadLook extends PadConfig {
+export interface PadLook {
   /** false: kumanda sönük, basış gitmez (menüde yönetici olmayan). Oyun bunu değiştiremez. */
   on: boolean;
-  dpad: PadLayout;
+  layout: PadLayout;
 }
 
 const BIT = Object.fromEntries(PAD_KEYS.map((k, i) => [k, 1 << i])) as Record<PadKey, number>;
 const DIRS = BIT.up | BIT.down | BIT.left | BIT.right;
 const BTNS = BIT.a | BIT.b;
 /** Düzen başına gönderilebilen tuşlar ('lr': ↑ ↓ yok; 'stick'te yön bitleri yalnız klavyeden). */
-const LAYOUT_BITS: Record<PadLayout, number> = { '8way': DIRS | BTNS, lr: BIT.left | BIT.right | BTNS, stick: DIRS | BTNS };
+const LAYOUT_BITS: Record<PadLayout, number> = { dpad: DIRS | BTNS, lr: BIT.left | BIT.right | BTNS, stick: DIRS | BTNS };
 /** Basış titreşimi (ms). buzz() en kısa süreyi ve titreşim ayarını uygular. */
 const PRESS_BUZZ_MS = 12;
 
@@ -177,7 +177,7 @@ export function Gamepad({
       return p ? stickAt(p.x - p.cx, p.y - p.cy, outStick) : 0;
     };
     const dirAt = (x: number, y: number) => {
-      const layout = lookRef.current.dpad;
+      const layout = lookRef.current.layout;
       return layout === 'stick' ? 0 : layout === 'lr' ? lrAt(x) : dpadAt(x, y);
     };
     /** Sağ yarı: boyuna göre en yakın tuş (yarıçapının iki katına kadar). */
@@ -204,8 +204,8 @@ export function Gamepad({
       for (const b of btnPtr.values()) raw |= b;
       const look = lookRef.current;
       const on = activeRef.current && look.on;
-      const next = raw & (on ? LAYOUT_BITS[look.dpad] : 0);
-      const stick = look.dpad === 'stick' && on ? readStick() : 0;
+      const next = raw & (on ? LAYOUT_BITS[look.layout] : 0);
+      const stick = look.layout === 'stick' && on ? readStick() : 0;
       if (next !== shown) {
         shown = next;
         el.querySelectorAll<HTMLElement>('[data-k]').forEach((k) => k.classList.toggle('on', !!(next & BIT[k.dataset.k as PadKey])));
@@ -216,7 +216,7 @@ export function Gamepad({
       const wasDir = out & DIRS;
       out = next;
       outStick = stick;
-      if (down & BTNS || (down & DIRS && !wasDir) || (look.dpad === 'lr' && down & DIRS)) buzz(PRESS_BUZZ_MS);
+      if (down & BTNS || (down & DIRS && !wasDir) || (look.layout === 'lr' && down & DIRS)) buzz(PRESS_BUZZ_MS);
       cb.current(next, down, stick);
     };
     const release = () => {
@@ -229,7 +229,7 @@ export function Gamepad({
     /** Düzen değişti (DOM yeni çizildi): basılı parmaklar yeni düzende yeniden yorumlanır. */
     const relayout = () => {
       shown = -1;
-      const lr = lookRef.current.dpad === 'lr';
+      const lr = lookRef.current.layout === 'lr';
       if (!lr && dirPtr.size > 1) {
         const last = [...dirPtr.keys()].pop()!;
         for (const id of dirPtr.keys()) if (id !== last) dirPtr.delete(id);
@@ -248,7 +248,7 @@ export function Gamepad({
       e.preventDefault();
       if (e.clientX < zone.getBoundingClientRect().right) {
         // 8 yönde ve joystick'te sol yarıdaki yeni parmak yönü devralır.
-        if (lookRef.current.dpad !== 'lr') dirPtr.clear();
+        if (lookRef.current.layout !== 'lr') dirPtr.clear();
         dirPtr.set(e.pointerId, { x: e.clientX, y: e.clientY, bits: dirAt(e.clientX, e.clientY), cx: e.clientX, cy: e.clientY });
       } else {
         btnPtr.set(e.pointerId, btnAt(e.clientX, e.clientY));
@@ -310,17 +310,17 @@ export function Gamepad({
   useEffect(() => {
     if (active) api.current?.relayout();
     else api.current?.release();
-  }, [active, look.on, look.dpad]);
+  }, [active, look.on, look.layout]);
 
   const state = look.on ? undefined : 'off';
   return (
     <div class="gp-pad" ref={root}>
-      <div class="gp-dir" data-layout={look.dpad}>
-        {look.dpad === 'stick' ? (
+      <div class="gp-dir" data-layout={look.layout}>
+        {look.layout === 'stick' ? (
           <div class="stick" data-state={state}>
             <i class="thumb" />
           </div>
-        ) : look.dpad === 'lr' ? (
+        ) : look.layout === 'lr' ? (
           <div class="lr">
             <i class="lrk left" data-k="left" data-state={state} aria-label="Sol" />
             <i class="lrk right" data-k="right" data-state={state} aria-label="Sağ" />
@@ -337,39 +337,18 @@ export function Gamepad({
         )}
       </div>
       <div class="gp-btns">
-        <PadBtn k="b" look={look.b} state={state} />
-        <PadBtn k="a" look={look.a} state={state} />
+        <PadBtn k="b" state={state} />
+        <PadBtn k="a" state={state} />
       </div>
     </div>
   );
 }
 
-function PadBtn({ k, look, state }: { k: 'a' | 'b'; look?: PadButton; state?: string }) {
-  const Icon = look?.icon && PAD_ICON[look.icon];
+function PadBtn({ k, state }: { k: 'a' | 'b'; state?: string }) {
   return (
-    <div class={`pbtn ${k}`} data-k={k} data-size={look?.size} data-state={state} aria-label={look?.label ?? k.toUpperCase()}>
-      {Icon || look?.label ? (
-        <span class="pbtn-face">
-          {Icon && <Icon />}
-          {look?.label}
-        </span>
-      ) : (
-        <span class="pbtn-main">{k.toUpperCase()}</span>
-      )}
-      {look && <FillRing k={k} />}
+    <div class={`pbtn ${k}`} data-k={k} data-state={state}>
+      <span class="pbtn-main">{k.toUpperCase()}</span>
     </div>
-  );
-}
-
-/** Düğmenin çevresinde doluluk halkası (oyun bildirdiyse). */
-function FillRing({ k }: { k: 'a' | 'b' }) {
-  const v = useFill(k);
-  if (v === undefined) return null;
-  return (
-    <svg class="pbtn-ring" viewBox="0 0 100 100" aria-hidden="true">
-      <circle cx="50" cy="50" r="47" pathLength={100} />
-      <circle class="val" cx="50" cy="50" r="47" pathLength={100} stroke-dasharray={`${v * 100} 100`} />
-    </svg>
   );
 }
 

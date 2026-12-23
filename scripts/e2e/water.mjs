@@ -346,7 +346,6 @@ export async function runWater(browser, base) {
     await ph.touch.down(2, s.a.x, s.a.y);
     await ph.touch.move(1, 150, 220 + 50);
     check(!!(await waitFor(async () => { const q = await f(id); return q.vz > 3 && q.tank < 11 && Math.cos(q.face) > 0.9; }, 'ateş + yürü').catch(() => false)), `${how}: joystick ile Ateş aynı anda, bakış kilitli kalır`, JSON.stringify(await f(id)));
-    check(!!(await waitFor(() => ph.page.evaluate(() => parseFloat(document.querySelector('.pbtn.a .val')?.getAttribute('stroke-dasharray')) < 95), 'halka').catch(() => false)), `${how}: düğmede kalan su azalır`);
     if (how === 'P2P') await shot(ph.page, 'water-4-pad');
     await ph.touch.up(2);
     await ph.touch.up(1);
@@ -358,7 +357,7 @@ export async function runWater(browser, base) {
     check(!!(await waitFor(async () => { return (await f(id)).rollCool > 0; }, 'yuvarlan', 4000).catch(() => false)), `${how}: kısa Yuvarlan dokunuşu çalışır`);
   }
   const face = await mert.page.evaluate(() => ['a', 'b'].map((k) => document.querySelector(`.pbtn.${k}`).textContent.trim()).join());
-  check(face === 'Ateş,Yuvarlan', 'düğme yazıları', face);
+  check(face === 'A,B', 'maçta düğmeler yalnız A ve B yazar', face);
   await shot(host, 'water-3-match');
 
   // ---------------------------------------------------------------- kopma ve dönüş

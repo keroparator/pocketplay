@@ -8,7 +8,6 @@ import {
   MAX_PLAYERS,
   PLAYER_COLORS,
   nameKey,
-  normalizePad,
   normalizeSettings,
   pickColor,
   type CtrlMsg,
@@ -17,8 +16,7 @@ import {
   type GamePlayer,
   type HostMsg,
   type NavKey,
-  type PadConfig,
-  type PadFill,
+  type PadLayout,
   type Phase,
   type PlayerInfo,
   type Settings,
@@ -154,11 +152,8 @@ let toastId = 0;
 let tapId = 0;
 let versionCheck: (() => void) | undefined;
 const leaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
-/** Oyunun bildirdiği kumanda düzeni: oyuncuya özel, yoksa herkese ('*'). Menüye dönünce silinir. */
-const padCfg = new Map<string, PadConfig>();
-let padAll: PadConfig | undefined;
-/** Oyuncunun düğmelerindeki son doluluk (yeniden bağlanan telefona durumla gider). */
-const padFill = new Map<string, PadFill>();
+/** Oyunun seçtiği kumanda düzeni (herkese aynı). Menüye dönünce silinir. */
+let padLayout: PadLayout | undefined;
 
 export const ordered = () => [...host.players.values()].sort((a, b) => a.joinedAt - b.joinedAt);
 export const connected = () => ordered().filter((p) => p.connected);
@@ -225,8 +220,7 @@ function stateFor(pid: string): HostMsg {
     settings: host.settings,
     game: current ? { id: current.id, title: current.title } : undefined,
     paused: host.phase === 'game' && host.paused,
-    pad: host.phase === 'game' ? (padCfg.get(pid) ?? padAll) : undefined,
-    fill: host.phase === 'game' ? padFill.get(pid) : undefined,
+    pad: padLayout,
   };
 }
 
@@ -396,8 +390,6 @@ function dropPlayer(pid: string) {
   leaveTimers.delete(pid);
   host.players.delete(pid);
   live.delete(pid);
-  padCfg.delete(pid);
-  padFill.delete(pid);
 }
 
 function rosterChanged() {
@@ -624,29 +616,13 @@ function launch(g: GameEntry) {
     return;
   }
   current = g;
-  padCfg.clear();
-  padFill.clear();
-  padAll = undefined;
   host.paused = false;
   host.frame = new GameFrame(g.screenUrl, host.settings, {
     players: gamePlayers,
     settings: () => host.settings,
-    setPad(to, raw) {
-      const cfg = normalizePad(raw);
-      if (to === '*') {
-        padAll = cfg;
-        padCfg.clear();
-        for (const p of connected()) sendState(p.id);
-      } else if (host.players.has(to)) {
-        padCfg.set(to, cfg);
-        sendState(to);
-      }
-    },
-    fill(to, k, v) {
-      if (!host.players.has(to)) return;
-      const value = Math.min(1, Math.max(0, v));
-      padFill.set(to, { ...padFill.get(to), [k]: value });
-      if (host.players.get(to)!.connected) net.send(to, { t: 'fill', k, v: value });
+    setPad(layout) {
+      padLayout = layout;
+      broadcastState();
     },
     buzz(to, p) {
       // Titreşim kapalıysa platform yutar; oyun bilmez (telefon da ayrıca yutar).
@@ -674,8 +650,6 @@ function backToMenu() {
   host.frame = null;
   current = null;
   host.paused = false;
-  padCfg.clear();
-  padFill.clear();
-  padAll = undefined;
+  padLayout = undefined;
   setPhase('menu');
 }

@@ -50,8 +50,9 @@ Ekran uzaktan (3–4 m, TV) okunur; telefon tek elle, bakmadan kullanılır.
 - Yön tuşları solda/ortada, onay sağda veya ortada; basışta kısa titreşim (12 ms).
 - Üst şerit: kendi adın/rengin solda, bağlantı rozeti sağda.
 - Oyun kumandaları birbirine benzer: yön solda, eylem sağda, sistem tuşu üst ortada; ana düğme oyuncu
-  renginde dolgulu, ikinci düğme çerçeveli. Oyun yalnız hazır parçaları seçer (yön parçası, simge, yazı, boy).
-- Düğmenin yazısı ve simgesi maç içinde değişmez. Doluluk (ör. kalan su) düğmenin çevresinde halkadır.
+  renginde dolgulu, ikinci düğme çerçeveli.
+- Sağda her oyunda aynı iki düğme var: A ve B. Harf yazar; yeri, boyu ve görünüşü değişmez. Oyun yalnız
+  sol tarafın yönlendirme tarzını seçer: sağ-sol, D-pad ya da joystick.
 
 ## Kaçınılacaklar ("AI slop")
 Mor-pembe gradyanlar, cam/blur paneller, her yerde gölge, emoji başlıklar, gereksiz rozetler,

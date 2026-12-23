@@ -124,8 +124,8 @@ export async function runPad(browser, base) {
       await ph.page.keyboard.up('ArrowLeft');
       check(up === 0 && left === B.left, 'klavyede ↑ sol/sağ düzeninde gitmez, ← gider', `↑ ${up}, ← ${left}`);
 
-      // 8 yönlü D-pad (oyun 8way seçerse; menü hep bu).
-      await ph.page.goto(`${base}/play.html?demo=race&dpad=8way`);
+      // 8 yönlü D-pad (oyun D-pad seçerse; menü hep bu).
+      await ph.page.goto(`${base}/play.html?demo=race&dpad=dpad`);
       await ph.page.locator('.dpad').waitFor();
       const g8 = await padGeometry(ph.page);
       check(!g8.lrL && g8.dpad.right <= w / 2 && Math.abs(g8.a.x - g.a.x) < 1 && Math.abs(g8.b.y - g.b.y) < 1, '8 yön: D-pad sol yarıda, A/B yeri aynı');
@@ -161,13 +161,13 @@ export async function runPad(browser, base) {
       check((await padBits(ph.page)) === B.right, '8 yönde ikinci parmak yönü devralır');
       await ph.touch.up(2);
       await ph.touch.up(1);
-      await shot(ph.page, 'pad-race-8way');
+      await shot(ph.page, 'pad-race-dpad');
 
       // Menü önizlemesi (8 yön) ve duraklatma paneli.
       await ph.page.goto(`${base}/play.html?demo=menu`);
       await ph.page.locator('.dpad').waitFor();
       check((await faces(ph.page)) === FACES_ON, 'menü: 8 yönlü D-pad, A ve B aynı görünüm');
-      await shot(ph.page, 'pad-menu-8way');
+      await shot(ph.page, 'pad-menu-dpad');
       await ph.page.goto(`${base}/play.html?demo=menu&admin=0`);
       await ph.page.locator('.dpad').waitFor();
       check((await faces(ph.page)) === 'A||off B||off', 'menü, yönetici olmayan: kumanda sönük (platform)');
@@ -189,27 +189,31 @@ export async function runPad(browser, base) {
   await ph.ctx.close();
 }
 
-/** Joystick'li düzen (önizleme): yerleşim, yön, şiddet, bırakma, düğmeyle birlikte, klavye. */
+/** Joystick'li düzen (önizleme): yerleşim, sabit A/B, yön, şiddet, bırakma, düğmeyle birlikte, klavye. */
 async function runStick(browser, base) {
-  log('\n[kumanda] joystick ve düğme parçaları (önizleme)');
+  log('\n[kumanda] joystick (önizleme)');
   for (const [w, h] of SIZES) {
     const ph = await newPhone(browser, { width: w, height: h });
+    // Karşılaştırma için: Roket Ralli'nin (← / →) ve menünün (D-pad) A/B'si.
+    const others = [];
+    for (const [demo, sel] of [['race', '.lr'], ['menu', '.dpad']]) {
+      await ph.page.goto(`${base}/play.html?demo=${demo}`);
+      await ph.page.locator(sel).waitFor();
+      others.push(await padGeometry(ph.page));
+    }
     await ph.page.goto(`${base}/play.html?demo=stick`);
     await ph.page.locator('.stick').waitFor();
     const g = await padGeometry(ph.page);
     const inside = (r) => r.left >= 0 && r.top >= 0 && r.right <= w + 0.5 && r.bottom <= h + 0.5;
     check(
       !g.dpad && !g.lrL && inside(g.stick) && g.stick.right <= w / 2 && inside(g.a) && inside(g.b) && g.a.left >= w / 2 && g.b.left >= w / 2 &&
-        g.a.w > g.b.w && Math.hypot(g.a.x - g.b.x, g.a.y - g.b.y) > (g.a.w + g.b.w) / 2 && g.sys.right < g.a.left && g.stick.right < g.b.left,
-      `${w}x${h}: solda joystick, sağda büyük Ateş ve küçük Yuvarlan, hiçbiri taşmıyor`,
+        Math.hypot(g.a.x - g.b.x, g.a.y - g.b.y) > (g.a.w + g.b.w) / 2 && g.sys.right < g.a.left && g.stick.right < g.b.left,
+      `${w}x${h}: solda joystick, sağda A ve B, hiçbiri taşmıyor`,
       JSON.stringify(g),
     );
-    const text = await ph.page.evaluate(() => ['a', 'b'].map((k) => {
-      const el = document.querySelector(`.pbtn.${k}`);
-      const f = el.querySelector('.pbtn-face');
-      return { t: el.textContent.trim(), icon: !!f.querySelector('svg'), px: parseFloat(getComputedStyle(f).fontSize), fits: f.scrollWidth <= el.clientWidth };
-    }));
-    check(text[0].t === 'Ateş' && text[1].t === 'Yuvarlan' && text.every((x) => x.icon && x.px >= 14 && x.fits), `${w}x${h}: düğmelerde simge + yazı, yazı ≥ 14px ve sığıyor`, JSON.stringify(text));
+    const same = others.every((o) => ['a', 'b'].every((k) => ['x', 'y', 'w', 'h'].every((d) => Math.abs(o[k][d] - g[k][d]) < 0.5)));
+    check(same && (await faces(ph.page)) === FACES_ON, `${w}x${h}: A ve B harfle, Roket Ralli ve menüdekiyle aynı yer ve boyda`, JSON.stringify([g, ...others].map(({ a, b }) => ({ a, b }))));
+    await shot(ph.page, `pad-stick-${w}x${h}`);
     if (w === 844) {
       const stick = () => ph.page.evaluate(() => window.__pad?.stick ?? 0);
       /** Kod → yön (0-31) ve kademe (0-2). */
@@ -268,7 +272,6 @@ async function runStick(browser, base) {
       check((await padBits(ph.page)) === (B.up | B.right), 'klavye 8 yön verir');
       await ph.page.keyboard.up('ArrowUp');
       await ph.page.keyboard.up('ArrowRight');
-      check((await ph.page.locator('.pbtn.a .pbtn-ring').count()) === 1 && (await ph.page.locator('.pbtn.b .pbtn-ring').count()) === 0, 'doluluk halkası yalnız bildirilen düğmede');
     }
     await ph.ctx.close();
   }

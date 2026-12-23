@@ -1,11 +1,11 @@
 // Telefon (kumanda): PIN ya da QR ile odaya katılır, hazır verir; menüde ve oyunda ortak
 // kumandayı gösterir (yönetici menüyü onunla gezer), test modunu çalıştırır.
-// Önizleme (ağsız): play.html?demo=race | stick | menu  (ek: &admin=0, &paused=1, &dpad=8way|lr; race varsayılanı lr)
+// Önizleme (ağsız): play.html?demo=race | stick | menu  (ek: &admin=0, &paused=1, &dpad=dpad|lr; race varsayılanı lr)
 import './pad.css';
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { MAX_PLAYERS, PAD_KEYS, PLAYER_COLORS, type PlayerInfo } from '@pocketplay/protocol';
-import { goPin, rejoin, send, setFill, useSession, type RoomState, type Snap } from './pad/session';
+import { goPin, rejoin, send, useSession, type RoomState, type Snap } from './pad/session';
 import { MessageScreen, NameScreen, PinScreen } from './pad/join';
 import { Banner, ColorSheet, Lobby, PlayersSheet, Toast, TopBar } from './pad/room';
 import { TestPad } from './pad/test';
@@ -143,9 +143,8 @@ function LivePad({
 
   const admin = room.players.find((p) => p.admin);
   const sel = room.menu?.games[room.menu.selected];
-  // Oyunda kumanda hep açık, parçalarını oyun seçer; menüde yalnız yöneticininki.
-  const cfg = game ? room.pad : undefined;
-  const look: PadLook = { ...cfg, on: game || me.admin, dpad: cfg?.dpad ?? '8way' };
+  // Oyunda kumanda hep açık, sol tarafını oyun seçer; menüde yalnız yöneticininki.
+  const look: PadLook = { on: game || me.admin, layout: room.pad ?? 'dpad' };
   const caption = game
     ? undefined
     : room.phase === 'settings'
@@ -199,16 +198,11 @@ function PadDemo({ q }: { q: URLSearchParams }) {
     link: 'p2p',
     rtt: 12,
   };
-  // Yarış önizlemesi Roket Ralli'nin düzeniyle (← / →); menü hep 8 yön.
-  // demo=stick joystick'li bir oyunun parçalarıyla.
-  const look: PadLook = q.get('demo') === 'stick'
-    ? { on: true, dpad: 'stick', a: { icon: 'drop', label: 'Ateş', size: 'lg' }, b: { icon: 'roll', label: 'Yuvarlan', size: 'sm' } }
-    : race
-    ? { on: true, dpad: q.get('dpad') === '8way' ? '8way' : 'lr' }
-    : { on: admin, dpad: '8way' };
+  // Yarış önizlemesi Roket Ralli'nin düzeniyle (← / →), demo=stick joystick'le; menü hep D-pad.
+  const layout = !race || q.get('dpad') === 'dpad' ? 'dpad' : q.get('demo') === 'stick' ? 'stick' : 'lr';
+  const look: PadLook = { on: race || admin, layout };
   useEffect(() => {
     document.body.dataset.phase = race ? 'game' : 'menu';
-    if (look.a) setFill({ a: 0.6 });
   }, []);
   return (
     <PadScreen

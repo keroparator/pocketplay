@@ -132,62 +132,13 @@ export type PadKey = (typeof PAD_KEYS)[number];
 export type PadState = Record<PadKey, boolean>;
 
 /**
- * Kumandanın sol tarafı (yön parçası).
- * - `'8way'`: 8 yönlü D-pad (varsayılan; platform menüsü ve ayarlar hep bu).
+ * Kumandanın sol tarafı (yönlendirme tarzı); sağda her oyunda aynı A ve B var.
+ * - `'dpad'`: 8 yönlü D-pad (varsayılan; platform menüsü ve ayarlar hep bu).
  * - `'lr'`: yalnız iki büyük düğme, sol ← / sağ →; ↑ ↓ bitleri gelmez. İkisine birden basılabilir.
  * - `'stick'`: analog joystick (yön + şiddet, `stickCode`); parmağın bastığı yer merkez olur.
  */
-export const PAD_LAYOUTS = ['8way', 'lr', 'stick'] as const;
+export const PAD_LAYOUTS = ['dpad', 'lr', 'stick'] as const;
 export type PadLayout = (typeof PAD_LAYOUTS)[number];
-
-/** Platformun çizdiği hazır düğme simgeleri (oyun kod/HTML göndermez, adını söyler). */
-export const PAD_ICONS = ['drop', 'roll'] as const;
-export type PadIcon = (typeof PAD_ICONS)[number];
-export const PAD_SIZES = ['sm', 'md', 'lg'] as const;
-export type PadSize = (typeof PAD_SIZES)[number];
-/** Düğme yazısı en fazla bu kadar harf (telefonda 14px altına inmeden sığar). */
-export const PAD_LABEL_MAX = 9;
-
-/** Bir düğmenin görünüşü; hiçbiri verilmezse harfi (A / B) yazar. Maç içinde değiştirilmez. */
-export interface PadButton {
-  icon?: PadIcon;
-  label?: string;
-  /** Varsayılan `'md'`. */
-  size?: PadSize;
-}
-
-/** Düğmelerde gösterilen doluluk (0-1; ör. kalan su). */
-export type PadFill = Partial<Record<'a' | 'b', number>>;
-
-/** Oyunun bir oyuncunun kumandası için bildirdiği düzen. Her çağrı öncekinin yerine geçer. */
-export interface PadConfig {
-  /** Yön parçası (verilmezse `'8way'`). */
-  dpad?: PadLayout;
-  a?: PadButton;
-  b?: PadButton;
-}
-
-function normalizeButton(v: unknown): PadButton | undefined {
-  if (!v || typeof v !== 'object') return undefined;
-  const o = v as Record<string, unknown>;
-  const b: PadButton = {};
-  if (PAD_ICONS.includes(o.icon as PadIcon)) b.icon = o.icon as PadIcon;
-  if (typeof o.label === 'string' && o.label.trim()) b.label = o.label.trim().slice(0, PAD_LABEL_MAX);
-  if (PAD_SIZES.includes(o.size as PadSize)) b.size = o.size as PadSize;
-  return Object.keys(b).length ? b : undefined;
-}
-
-/** Oyundan gelen kumanda ayarını süzer: yalnız bilinen parçalar geçer. */
-export function normalizePad(v: unknown): PadConfig {
-  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
-  const cfg: PadConfig = {};
-  if (o.dpad !== '8way' && PAD_LAYOUTS.includes(o.dpad as PadLayout)) cfg.dpad = o.dpad as PadLayout;
-  const a = normalizeButton(o.a);
-  const b = normalizeButton(o.b);
-  if (a) cfg.a = a;
-  if (b) cfg.b = b;
-  return cfg;
-}
 
 // Joystick kablo biçimi: tek küçük sayı. 0 = merkez; yoksa 1 + yön (0..31, 0 = sağ, saat yönünde)
 // + 32 × kademe (0..2). Kademeli olduğu için parmak titremesi yeni paket üretmez.
@@ -234,15 +185,11 @@ export type HostMsg =
       game?: { id: string; title: string };
       /** Oyun yönetici tarafından duraklatıldı (sistem menüsü açık). */
       paused?: boolean;
-      /** Oyunun bu kumanda için bildirdiği düzen (yoksa 8 yönlü D-pad). */
-      pad?: PadConfig;
-      /** Düğmelerin son doluluğu (yeniden bağlanan telefon için). */
-      fill?: PadFill;
+      /** Oyunun seçtiği kumanda düzeni (yoksa D-pad). */
+      pad?: PadLayout;
       starting?: boolean;
     }
   | { t: 'notice'; text: string }
-  /** Düğme doluluğu değişti (seyrek; bkz. SDK setFill). */
-  | { t: 'fill'; k: 'a' | 'b'; v: number }
   | { t: 'pi'; ts: number }
   /** Test modu: bu kumandanın ana ekranda ölçülen gecikmesi. */
   | { t: 'rtt'; ms: number; link: LinkKind }
@@ -318,8 +265,7 @@ export type BridgeToScreenGame =
 
 export type BridgeFromScreenGame =
   | { pp: 'ready' }
-  | { pp: 'setpad'; to: string; cfg: PadConfig }
-  | { pp: 'fill'; to: string; k: 'a' | 'b'; v: number }
+  | { pp: 'setpad'; layout: PadLayout }
   | { pp: 'buzz'; to: string; p: number | number[] }
   | { pp: 'end'; results?: unknown }
   /** Oyun çerçevesinde kullanıcı etkileşimi oldu (platform da sesini açar, göstergeyi kaldırır). */

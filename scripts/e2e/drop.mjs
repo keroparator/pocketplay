@@ -1,7 +1,7 @@
-// Bağlantı kopması, rövanş ve dolu oda.
+// Bağlantı kopması, sonuç ekranı ve dolu oda.
 // - Yarışta sunucu bağlantısı kopan oyuncu: P2P sürüyorsa hiçbir şey değişmez; P2P de giderse aracını
 //   bot sürer, dönünce direksiyon yine onun. Aktarım yolundaki telefon da aracını kaybetmez.
-// - Sonuç ekranında A rövanş (aynı kadro ve pist), B pist seçimi; süre dolunca da pist seçimi (platforma dönmez).
+// - Sonuç ekranında A, B ve sürenin dolması pist seçimine götürür (platforma dönmez).
 // - 9. telefon "Oda dolu" görür; yer açılınca "Tekrar dene" ile girer.
 import { check, dirPoint, log, newPhone, padGeometry, press, shot, sleep, waitFor, watchErrors } from './lib.mjs';
 
@@ -54,7 +54,7 @@ export async function join(browser, base, code, name, errors, opts = {}) {
 }
 
 export async function runDrop(browser, base) {
-  log('\n[kopma] yarışta bağlantı kopması, rövanş');
+  log('\n[kopma] yarışta bağlantı kopması, sonuç ekranı');
   const errors = [];
   const { host, code } = await openRoom(browser, base, errors);
   const phones = [];
@@ -126,26 +126,27 @@ export async function runDrop(browser, base) {
   check(!!(await waitFor(async () => (await car(zid))?.away === false, 'Zeynep döndü', 5000).catch(() => false)), 'aktarımdaki telefon kısa kopmada aracını kaybetmez');
   check(await steers(zeynep, zid), 'aktarımda dönüşten sonra direksiyon çalışır');
 
-  // ---------------------------------------------------------------- rövanş
+  // ---------------------------------------------------------------- sonuç ekranı
   const finish = () =>
     racer(() => {
       window.__racer.cars.forEach((c, i) => (c.finished = window.__racer.raceTime + i));
       window.__racer.simulate(3);
       return window.__racer.phase;
     });
-  const before = await racer(() => ({ ids: window.__racer.cars.map((c) => c.id).sort(), sel: window.__racer.sel }));
+  const race = async () => {
+    await racer(() => window.__racer.simulate(11));
+    return finish();
+  };
   check((await finish()) === 'results', 'yarış bitti, sonuç ekranı');
-  await admin.page.locator('.gp .dpad').waitFor({ timeout: 10_000 });
-  const g = await padGeometry(admin.page);
-  await press(admin, g, 'a');
-  await waitFor(() => racer(() => window.__racer.phase !== 'results'), 'sonuçtan çıkış');
-  const after = await racer(() => ({ phase: window.__racer.phase, ids: window.__racer.cars.map((c) => c.id).sort(), sel: window.__racer.sel }));
-  check(['intro', 'countdown', 'race'].includes(after.phase) && after.sel === before.sel && after.ids.join() === before.ids.join(), 'sonuçta A → aynı kadro ve pistle rövanş', JSON.stringify(after));
-  await racer(() => window.__racer.simulate(11));
-  check((await finish()) === 'results', 'rövanş bitti');
-  await admin.page.locator('.gp .dpad').waitFor({ timeout: 10_000 });
-  await press(admin, g, 'b');
-  check(!!(await waitFor(() => racer(() => window.__racer.phase === 'select'), 'pist seçimi').catch(() => false)), 'sonuçta B → pist seçimi');
+  for (const k of ['a', 'b']) {
+    await admin.page.locator('.gp .dpad').waitFor({ timeout: 10_000 });
+    await press(admin, await padGeometry(admin.page), k);
+    await waitFor(() => racer(() => window.__racer.phase !== 'results'), 'sonuçtan çıkış', 5000).catch(() => {});
+    const at = await racer(() => window.__racer.phase);
+    check(at === 'select', `sonuçta ${k.toUpperCase()} → pist seçimi`, at);
+    await racer(() => window.__racer.startRace());
+    check((await race()) === 'results', 'sonraki yarış bitti');
+  }
 
   // Süre dolunca (25 sn) oyunda kalınır: tek yarışta ve kupada pist seçimi, platform hâlâ oyunda.
   const timeUp = async (what) => {
@@ -154,12 +155,6 @@ export async function runDrop(browser, base) {
     const at = { oyun: await racer(() => window.__racer.phase).catch(() => 'kapandı'), platform: await host.evaluate(() => document.body.dataset.phase) };
     check(at.oyun === 'select' && at.platform === 'game', `${what}: süre dolunca pist seçimi, platform menüsü açılmaz`, JSON.stringify(at));
   };
-  const race = async () => {
-    await racer(() => window.__racer.simulate(11));
-    return finish();
-  };
-  await racer(() => window.__racer.startRace());
-  check((await race()) === 'results', 'üçüncü yarış bitti');
   await timeUp('tek yarış');
   await racer(() => {
     window.__racer.mode = 'cup';

@@ -15,8 +15,6 @@ export interface MenuCtx {
   track(dir: -1 | 1): void;
   toggleBots(): void;
   start(): void;
-  /** Sonuç ekranından rövanş: aynı kadro, aynı mod ve pist. */
-  again(): void;
   /** Sonuç ekranından pist/mod seçimine. */
   select(): void;
   /** Kupa ara tablosundan sıradaki yarışa. */
@@ -49,11 +47,12 @@ export function createMenu(ctx: MenuCtx) {
     /** Yöneticinin basışları (menü fazlarında). */
     press(pressed: readonly PadKey[]) {
       const phase = ctx.phase();
-      if (phase === 'results' || phase === 'standings') {
-        if (pressed.includes('a')) {
-          if (phase === 'results') ctx.again();
-          else ctx.next();
-        } else if (phase === 'results' && pressed.includes('b')) ctx.select();
+      if (phase === 'results') {
+        if (pressed.includes('a') || pressed.includes('b')) ctx.select();
+        return;
+      }
+      if (phase === 'standings') {
+        if (pressed.includes('a')) ctx.next();
         return;
       }
       if (phase !== 'select') return;

@@ -344,8 +344,8 @@ function setFogScale(k: number) {
 function resultsFoot() {
   const left = Math.max(0, Math.ceil(phaseT));
   return sdk.standalone
-    ? `<b>Enter</b> tekrar · <b>X</b> pist seçimi · ${left} sn`
-    : `<b>${esc(adminName())}</b> A ile tekrar yarışır, B ile pist seçer · pist seçimi ${left} sn`;
+    ? `<b>Enter</b> pist seçimi · ${left} sn`
+    : `<b>${esc(adminName())}</b> A ya da B ile geçer · pist seçimi ${left} sn`;
 }
 
 function standingsFoot() {
@@ -712,10 +712,6 @@ const menu = createMenu({
     refreshSelect();
   },
   start: () => startRace(),
-  again() {
-    cup = null;
-    startRace();
-  },
   select: () => goSelect(),
   next: () => cupNext(),
   redraw: () => refreshSelect(),

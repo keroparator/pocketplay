@@ -1,6 +1,6 @@
 // Uçtan uca testler (headless). Kullanım:
 //   npm run e2e                          derle + hepsi (kumanda, platform, renk, ayarlar, 4 ve 8 araçlık yarış ve kupa)
-//   npm run e2e -- --only platform       yalnız seçilenler: pad, platform, color, settings, drop (bağlantı kopması, rövanş), full (dolu oda), keyboard, race (klavye + yarış + zemin + mekanik), cup, water (Su Savaşı telefonlarla), rules (Su Savaşı kuralları ve tam maçlar) (virgülle)
+//   npm run e2e -- --only platform       yalnız seçilenler: pad, platform, color, settings, drop (bağlantı kopması, sonuç ekranı), full (dolu oda), keyboard, race (klavye + yarış + zemin + mekanik), cup, water (Su Savaşı telefonlarla), rules (Su Savaşı kuralları ve tam maçlar) (virgülle)
 //   npm run e2e -- --cars 4,8 --tracks city,forest,snow     yarış testinin araç sayıları ve pistleri (zemin testi ilk pistte)
 //   npm run e2e -- --no-build            derlemeden (dist hazırsa)
 //   npm run e2e -- --jobs 1              grupları sırayla koş (varsayılan 3 grup aynı anda, ortak sunucuda)

@@ -13,7 +13,7 @@ export const KEYBOARD_ID = 'k1';
 
 export interface PadsCtx {
   car(id: string): Car | undefined;
-  /** Oyunun iç fazı (select, intro, countdown, race, standings, results, done). */
+  /** Oyunun iç fazı (select, intro, countdown, race, standings, results). */
   phase(): string;
   isAdmin(pid: string): boolean;
   useItem(c: Car | undefined): void;

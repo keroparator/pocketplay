@@ -1,5 +1,5 @@
 // Roket Ralli — ana ekran (3B). Oyunun tüm durumu burada hesaplanır (otoriter host).
-// Akış: select → intro (açılış turu, yönetici atlayabilir) → countdown → race → results (kürsü).
+// Akış: select → intro (açılış turu, yönetici atlayabilir) → countdown → race → results (kürsü) → select.
 // Kupa: her yarıştan sonra standings (ara tablo) → sıradaki pistin intro'su …; son yarıştan sonra
 // ara tablo → results (kupa kürsüsü). Kurallar cup.ts'te.
 // Sunum anları (sayım, BAŞLA, SON TUR, bitiş, kürsü) events.ts yayıncısından da duyurulur (ses kancası).
@@ -133,7 +133,7 @@ function loadTrack(i: number) {
 }
 
 // ------------------------------------------------------------------ durum
-type Phase = 'select' | 'intro' | 'countdown' | 'race' | 'standings' | 'results' | 'done';
+type Phase = 'select' | 'intro' | 'countdown' | 'race' | 'standings' | 'results';
 let phase: Phase = 'select';
 let phaseT = 0;
 let sel = Math.max(0, DEFS.findIndex((d) => d.info.id === params.get('track')));
@@ -345,7 +345,7 @@ function resultsFoot() {
   const left = Math.max(0, Math.ceil(phaseT));
   return sdk.standalone
     ? `<b>Enter</b> tekrar · <b>X</b> pist seçimi · ${left} sn`
-    : `<b>${esc(adminName())}</b> A ile tekrar yarışır, B ile pist seçer · menüye dönüş ${left} sn`;
+    : `<b>${esc(adminName())}</b> A ile tekrar yarışır, B ile pist seçer · pist seçimi ${left} sn`;
 }
 
 function standingsFoot() {
@@ -404,13 +404,6 @@ function cupFinish() {
   results = entries.map(({ id, name, color, place }) => ({ id, name, color, place, time: null }));
   events.emit('cupEnd', { entries });
   podium.show(entries, { title: 'Kupa', env: cur.track.def.env, foot: resultsFoot() });
-}
-
-function finishGame() {
-  if (sdk.standalone) return goSelect();
-  setPhase('done');
-  const pts = new Map(cup?.rows.map((r) => [r.id, r.pts]));
-  sdk.end(results.map((r) => ({ id: r.id, place: r.place, time: r.time, ...(cup ? { pts: pts.get(r.id) ?? 0 } : {}) })));
 }
 
 function rank() {
@@ -517,7 +510,7 @@ function onSpringHit(t: Car, sp: Spring) {
 
 // ------------------------------------------------------------------ simülasyon adımı
 function step(dt: number) {
-  if (phase === 'select' || phase === 'done') return;
+  if (phase === 'select') return;
   const track = cur.track;
   const now = performance.now();
   pads.apply(cars, now);
@@ -551,7 +544,7 @@ function step(dt: number) {
     // Kürsü: araçlar artık görünmüyor, simülasyon durur; yalnız süre işler.
     phaseT -= dt;
     if (Math.ceil(phaseT) !== Math.ceil(phaseT + dt)) podium.setFoot(resultsFoot());
-    if (phaseT <= 0) finishGame();
+    if (phaseT <= 0) goSelect();
     return;
   } else if (phase === 'standings') {
     // Kupa ara tablosu: simülasyon durur, arkada pist yörünge kamerasıyla döner.

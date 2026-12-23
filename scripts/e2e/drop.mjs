@@ -1,7 +1,7 @@
 // Bağlantı kopması, rövanş ve dolu oda.
 // - Yarışta sunucu bağlantısı kopan oyuncu: P2P sürüyorsa hiçbir şey değişmez; P2P de giderse aracını
 //   bot sürer, dönünce direksiyon yine onun. Aktarım yolundaki telefon da aracını kaybetmez.
-// - Sonuç ekranında A rövanş (aynı kadro ve pist), B pist seçimi.
+// - Sonuç ekranında A rövanş (aynı kadro ve pist), B pist seçimi; süre dolunca da pist seçimi (platforma dönmez).
 // - 9. telefon "Oda dolu" görür; yer açılınca "Tekrar dene" ile girer.
 import { check, dirPoint, log, newPhone, padGeometry, press, shot, sleep, waitFor, watchErrors } from './lib.mjs';
 
@@ -146,6 +146,32 @@ export async function runDrop(browser, base) {
   await admin.page.locator('.gp .dpad').waitFor({ timeout: 10_000 });
   await press(admin, g, 'b');
   check(!!(await waitFor(() => racer(() => window.__racer.phase === 'select'), 'pist seçimi').catch(() => false)), 'sonuçta B → pist seçimi');
+
+  // Süre dolunca (25 sn) oyunda kalınır: tek yarışta ve kupada pist seçimi, platform hâlâ oyunda.
+  const timeUp = async (what) => {
+    await racer(() => window.__racer.simulate(26));
+    await sleep(500); // platforma dönülseydi mesaj bu sürede işlenirdi
+    const at = { oyun: await racer(() => window.__racer.phase).catch(() => 'kapandı'), platform: await host.evaluate(() => document.body.dataset.phase) };
+    check(at.oyun === 'select' && at.platform === 'game', `${what}: süre dolunca pist seçimi, platform menüsü açılmaz`, JSON.stringify(at));
+  };
+  const race = async () => {
+    await racer(() => window.__racer.simulate(11));
+    return finish();
+  };
+  await racer(() => window.__racer.startRace());
+  check((await race()) === 'results', 'üçüncü yarış bitti');
+  await timeUp('tek yarış');
+  await racer(() => {
+    window.__racer.mode = 'cup';
+    window.__racer.startRace();
+  });
+  const races = await racer(() => window.__racer.cup.order.length);
+  for (let i = 0; i < races; i++) {
+    await race();
+    await racer(() => window.__racer.cupNext());
+  }
+  check((await racer(() => window.__racer.phase)) === 'results', `kupa bitti (${races} yarış), kürsü`);
+  await timeUp('kupa');
 
   check(errors.length === 0, 'sayfa hatası yok', errors.slice(0, 5).join(' | '));
   for (const ph of phones) await ph.ctx.close();

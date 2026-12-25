@@ -28,7 +28,7 @@ import { applyRace, cupOrder, cupPoints, cupRaceCount, rankCup, type CupRow } fr
 import { CupTable } from './standings';
 import { MechFx, Particles } from './fx';
 import { esc, Hud } from './hud';
-import { clamp } from './util';
+import { clamp, lerp, smoothstep } from './util';
 import { createPads, KEYBOARD_ID } from './input';
 import { createMenu } from './menu';
 import { Gfx } from './render';
@@ -768,6 +768,8 @@ let acc = 0;
 let time = 0;
 let uiT = 0;
 const tagPos = new THREE.Vector3();
+// Yarışta araç üstündeki eşya simgesi: 1080p'de en yakın/en uzak boy (px) ve araçtan yükseklik (m).
+const ICON_NEAR = 24, ICON_FAR = 20, ICON_LIFT = 2.6;
 
 function render(dt: number) {
   gfx.beginFrame();
@@ -811,19 +813,25 @@ function render(dt: number) {
 
   // İsim etiketleri her karede; tablo ve harita 10 Hz.
   const W = innerWidth, H = innerHeight;
-  // Etiketler yalnız araç tanıtımı ve gridde (kim hangi renk); yarışta araçları kapatmasın diye yok.
+  // İsimli etiketler yalnız araç tanıtımı ve gridde (kim hangi renk); yarışta araçları kapatmasın
+  // diye isim yok, yalnız eşyası olan aracın üstünde küçük simge (kamera uzaklaştıkça biraz küçülür).
   const showTags = phase === 'countdown' || (phase === 'intro' && introIdx >= 2);
+  const racing = phase === 'race';
   hud.setTags(
     cars.map((c) => {
       const v = views.get(c.id)!;
       tagPos.copy(v.root.position);
-      tagPos.y += 3.1;
+      tagPos.y += racing ? ICON_LIFT : 3.1;
+      const size = racing
+        ? Math.round(lerp(ICON_NEAR, ICON_FAR, smoothstep(20, 75, camera.cam.position.distanceTo(tagPos))) * Math.max(H, 720) / 1080)
+        : undefined;
       tagPos.project(camera.cam);
       const inView = tagPos.z < 1 && Math.abs(tagPos.x) < 1.1 && Math.abs(tagPos.y) < 1.1;
       return {
         id: c.id, name: c.name, color: c.color,
         x: (tagPos.x * 0.5 + 0.5) * W, y: (-tagPos.y * 0.5 + 0.5) * H,
-        visible: showTags && inView && v.root.visible, stun: c.stun > 0, item: c.item,
+        visible: (showTags || (racing && !!c.item && c.finished == null)) && inView && v.root.visible,
+        stun: c.stun > 0, item: c.item, size,
       };
     }),
   );
@@ -831,7 +839,7 @@ function render(dt: number) {
   if (uiT <= 0 && (phase === 'race' || phase === 'countdown' || phase === 'intro')) {
     uiT = 0.1;
     const ranked = phase === 'race' ? rank() : cars;
-    hud.setStandings(ranked.map((c) => ({ id: c.id, name: c.name, color: c.color, place: c.place, lap: lapOf(c), laps: LAPS, item: c.item, time: c.finished })));
+    hud.setStandings(ranked.map((c) => ({ id: c.id, name: c.name, color: c.color, place: c.place, lap: lapOf(c), laps: LAPS, time: c.finished })));
     const leader = ranked.find((c) => c.finished == null) ?? ranked[0];
     if (leader) hud.setLap(lapOf(leader), LAPS, raceTime);
     const map = cur.mini.map;

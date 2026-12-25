@@ -1,5 +1,5 @@
 // Ekran HUD'u (HTML overlay): sıralama, tur, afiş, bildirim, geri sayım ve başlangıç ışıkları,
-// SON TUR duyurusu, açılış turu yazısı, isim etiketleri, mini harita, pist seçimi. Sade, TV'den
+// SON TUR duyurusu, açılış turu yazısı, isim etiketleri ve araç üstü eşya simgeleri, mini harita, pist seçimi. Sade, TV'den
 // okunur. Sonuç/kürsü ekranı podium.ts'de.
 import './hud.css';
 import type { ItemKind, TrackInfo } from '../protocol';
@@ -11,9 +11,9 @@ export const ICONS: Record<ItemKind, string> = {
   shield:
     '<svg viewBox="0 0 24 24"><path fill="#4cc3ff" d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path fill="#c9f1ff" d="M12 5l5 2v4c0 3.4-2.2 6.2-5 7.6z"/></svg>',
   turbo: '<svg viewBox="0 0 24 24"><path fill="#ffc933" d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg>',
-  // Zıplatan kutu: sarı-siyah ikaz çizgili taban, sarmal yay, mercan tabla ve yukarı ok.
+  // Zıplatan kutu: sarı taban, kalın zikzak yay, mercan tabla (araç üstünde küçük boyda okunsun).
   spring:
-    '<svg viewBox="0 0 24 24"><rect x="3" y="16" width="18" height="6" rx="1" fill="#ffc933"/><path fill="#1c1c20" d="M5 22l5-6h3l-5 6zM12 22l5-6h3l-5 6z"/><path fill="none" stroke="#f4f4f5" stroke-width="1.8" stroke-linejoin="round" d="M8 16l8-1.5-8-1.5 8-1.5-8-1.5 8-1.5"/><rect x="4" y="5" width="16" height="3.5" rx="1" fill="#ff5a36"/><path fill="#f4f4f5" d="M12 0.6l4.2 3.6H7.8z"/></svg>',
+    '<svg viewBox="0 0 24 24"><path fill="none" stroke="#f4f4f5" stroke-width="3" stroke-linejoin="round" d="M7 18l10-3-10-3 10-3"/><rect x="3" y="2" width="18" height="6" rx="1.5" fill="#ff5a36"/><rect x="3" y="17" width="18" height="5" rx="1.5" fill="#ffc933"/></svg>',
 };
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -31,7 +31,6 @@ export interface StandRow {
   place: number;
   lap: number;
   laps: number;
-  item: ItemKind | null;
   time: number | null;
 }
 
@@ -44,6 +43,8 @@ export interface TagInfo {
   visible: boolean;
   stun: boolean;
   item: ItemKind | null;
+  /** Verilirse yalnız eşya simgesi, bu boyda (px; yarış). Yoksa isim etiketi. */
+  size?: number;
 }
 
 export class Hud {
@@ -121,14 +122,13 @@ export class Hud {
 
   // ---------------------------------------------------- yarış
   setStandings(rows: StandRow[]) {
-    const key = JSON.stringify(rows.map((r) => [r.id, r.lap, r.item, r.time != null]));
+    const key = JSON.stringify(rows.map((r) => [r.id, r.lap, r.time != null]));
     if (key === this.standKey) return;
     this.standKey = key;
     this.stand.innerHTML = rows
       .map(
         (r) => `<div class="row${r.place === 1 ? ' first' : ''}"><span class="pl">${r.place}</span><span class="dot" style="background:${r.color}"></span>
-        <span class="nm">${esc(r.name)}</span><span class="lp${r.time != null ? ' fin' : ''}">${r.time != null ? fmtTime(r.time) : `${r.lap}/${r.laps}`}</span>
-        <span class="it">${r.item ? ICONS[r.item] : ''}</span></div>`,
+        <span class="nm">${esc(r.name)}</span><span class="lp${r.time != null ? ' fin' : ''}">${r.time != null ? fmtTime(r.time) : `${r.lap}/${r.laps}`}</span></div>`,
       )
       .join('');
   }
@@ -223,6 +223,8 @@ export class Hud {
   /** Etiketlerin yumuşatılmış dikey kayması (çakışma çözümü), ve ölçülen boyutları. */
   private tagDy = new Map<string, number>();
   private tagSize = new Map<string, { w: number; h: number }>();
+  /** Etiketler şu an yalnız simge mi (yarış). */
+  private iconTags = false;
 
   /**
    * Kalabalıkta etiketler üst üste binmesin: kameraya yakın (ekranda alttaki) etiket yerinde kalır,
@@ -232,7 +234,7 @@ export class Hud {
     const vis = list.filter((t) => t.visible).sort((a, b) => b.y - a.y);
     const placed: { l: number; r: number; t: number; b: number }[] = [];
     for (const t of vis) {
-      const sz = this.tagSize.get(t.id) ?? { w: 90, h: 30 };
+      const sz = t.size ? { w: t.size, h: t.size } : (this.tagSize.get(t.id) ?? { w: 90, h: 30 });
       let bottom = t.y;
       for (let i = 0; i < 6; i++) {
         const hit = placed.find((q) => t.x + sz.w / 2 > q.l && t.x - sz.w / 2 < q.r && bottom > q.t && bottom - sz.h < q.b);
@@ -250,6 +252,13 @@ export class Hud {
 
   setTags(list: TagInfo[]) {
     const seen = new Set<string>();
+    // Görünüm değişince önceki görünümün ölçüsü ve kayması geçersiz.
+    const icons = list.some((t) => t.size);
+    if (icons !== this.iconTags) {
+      this.iconTags = icons;
+      this.tagSize.clear();
+      this.tagDy.clear();
+    }
     this.declutter(list);
     for (const t of list) {
       seen.add(t.id);
@@ -261,9 +270,16 @@ export class Hud {
         this.tags.set(t.id, e);
       }
       e.style.display = t.visible ? '' : 'none';
-      if (!t.visible) continue;
+      if (!t.visible) {
+        // Sonraki görünüşte eski kaymadan süzülmesin.
+        if (icons) this.tagDy.delete(t.id);
+        continue;
+      }
       e.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) translate(-50%, -100%)`;
-      e.classList.toggle('stun', t.stun);
+      e.classList.toggle('icon', icons);
+      e.classList.toggle('stun', !icons && t.stun);
+      const size = t.size ? `${t.size}px` : '';
+      if (e.style.width !== size) e.style.width = e.style.height = size;
       const it = t.item ?? '';
       if (e.dataset.item !== it) {
         e.dataset.item = it;
@@ -271,7 +287,8 @@ export class Hud {
         e.querySelector('.ic')!.innerHTML = t.item ? ICONS[t.item] : '';
         this.tagSize.delete(t.id);
       }
-      if (!this.tagSize.has(t.id) && e.offsetWidth) this.tagSize.set(t.id, { w: e.offsetWidth, h: e.offsetHeight });
+      // Simgenin boyu belli; yalnız isimli etiket ölçülür (gizliyken ölçü alınmaz).
+      if (!icons && !this.tagSize.has(t.id) && e.offsetWidth) this.tagSize.set(t.id, { w: e.offsetWidth, h: e.offsetHeight });
     }
     for (const [id, e] of this.tags) if (!seen.has(id)) {
       e.remove();

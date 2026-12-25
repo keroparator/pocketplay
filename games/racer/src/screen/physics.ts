@@ -17,7 +17,7 @@ export const STEP = 1 / 120;
 export const LAPS = 3;
 /** 27 → 31,5 m/s (+%17; CP1 geri bildirimi "oyun yavaş", 13 Aralık 2026). */
 export const MAX_SPEED = 31.5;
-/** Boostta en yüksek hedef hız (turbo/hız şeridi/gruba dönüş; tünel boostu daha düşük: MAX_SPEED × DRAFT_BOOST_MUL).
+/** Boostta en yüksek hedef hız (turbo/hız şeridi; tünel boostu daha düşük: MAX_SPEED × DRAFT_BOOST_MUL).
  *  Motor sesi gibi ölçekler buna göre. */
 export const BOOST_SPEED = MAX_SPEED * BOOST_MUL;
 export const ACCEL = 15;
@@ -98,10 +98,12 @@ export interface Car {
   respawnS: number;
   /** Gruba geri getirmede kesin ilerleme değeri (yoksa s farkından hesaplanır). */
   respawnDist: number | null;
-  /** Yeniden konunca başlangıç hızı (düşmede RESPAWN_V; gruba geri getirmede grubun hızı). */
+  /** Yeniden konunca başlangıç hızı (düşmede RESPAWN_V; gruba geri getirmede öndeki aracın hızı). */
   respawnV: number;
   /** Gruba geri getirmeden sonra bu kadar sn yeniden geri getirilmez. */
   catchCd: number;
+  /** Gruba geri getirme sürerken: karar anında sıralamada önde olan araçlar (sıra kazanılmasın diye). */
+  catchAhead: string[] | null;
   falling: boolean;
   ghost: number;
   offT: number;
@@ -134,7 +136,7 @@ export function createCar(p: { id: string; name: string; color: string }, bot: b
     inS: 0, inB: false, inAt: 0, prevB: false,
     item: null, shield: 0, turbo: 0, boostMul: 1, boostSeq: 0, drift: false, driftT: 0, driftDir: 0, draftT: 0, onPad: false, ground: null, br: -1, cutLap: -99, cutWant: false,
     activeMax: 1, stun: 0, spinK: 1, spin: 0, roll: 0, flip: 0, immune: 0,
-    respawn: 0, respawnS: 0, respawnDist: null, respawnV: RESPAWN_V, catchCd: 0, falling: false, ghost: 0, offT: 0,
+    respawn: 0, respawnS: 0, respawnDist: null, respawnV: RESPAWN_V, catchCd: 0, catchAhead: null, falling: false, ghost: 0, offT: 0,
     pos: new THREE.Vector3(), prevPos: new THREE.Vector3(), quat: new THREE.Quaternion(), prevQuat: new THREE.Quaternion(),
     up: new THREE.Vector3(0, 1, 0), pitch: 0,
     skill: 1, driftCd: 0, lane: 0, itemT: 0, lastLap: false, scrape: 0, switchT: 9,
@@ -147,13 +149,13 @@ export type PhysEvent =
   | { type: 'scrape'; car: Car };
 
 /** Boost kaynakları (drift boostu 15 Aralık 2026'da kalktı, D6). */
-export type BoostSource = 'draft' | 'pad' | 'turbo' | 'catchup';
+export type BoostSource = 'draft' | 'pad' | 'turbo';
 
 /** Test sayaçları (`__racer.mech`); her yarış başında sıfırlanır. */
 export const mech = {
-  boosts: { draft: 0, pad: 0, turbo: 0, catchup: 0 } as Record<BoostSource, number>,
+  boosts: { draft: 0, pad: 0, turbo: 0 } as Record<BoostSource, number>,
   /** Botların aldığı boostlar (kaynağa göre). */
-  botBoosts: { draft: 0, pad: 0, turbo: 0, catchup: 0 } as Record<BoostSource, number>,
+  botBoosts: { draft: 0, pad: 0, turbo: 0 } as Record<BoostSource, number>,
   /** Başlayan driftler (bot/insan) ve botların toplam drift süresi (sn). */
   drifts: 0,
   botDrifts: 0,
@@ -319,12 +321,14 @@ export function stepCar(main: Track, c: Car, dt: number, o: StepOpts) {
     if (c.respawn <= 0) {
       placeCar(main, c, c.respawnS, 0, c.respawnV);
       c.respawnV = RESPAWN_V;
-      // respawnDist yalnız gruba geri getirmede (main.ts catchUpCheck) dolu: geri dönen otomatik boost alır.
+      // respawnDist yalnız gruba geri getirmede (main.ts catchUpCheck) dolu: boost yok, eskisi de sürmez.
       if (c.respawnDist != null) {
         c.dist = c.respawnDist;
-        giveBoost(c, 'catchup');
+        c.turbo = 0;
+        c.boostMul = 1;
       }
       c.respawnDist = null;
+      c.catchAhead = null;
       c.ghost = 1.5;
       c.respawn = 0;
     } else syncPose(main, c);
@@ -528,6 +532,8 @@ export function stepCar(main: Track, c: Car, dt: number, o: StepOpts) {
     // Kestirmede düşen ana pistte, boşluğun ötesine eşlenen noktaya konur.
     const after = (g ? g.s1 : c.s) + 8;
     c.respawnS = c.br < 0 ? after : main.branches[c.br].msOf(after);
+    c.respawnDist = null;
+    c.catchAhead = null;
     c.turbo = 0;
     o.emit({ type: 'fall', car: c });
   }

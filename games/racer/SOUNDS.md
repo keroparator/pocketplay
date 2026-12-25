@@ -19,7 +19,7 @@ eseridir (Paket 7, 13 Aralık 2026).
 | --- | --- | --- |
 | Geri sayım 3-2-1 | `count` kısa bip (880 Hz, hepsi aynı) | `events` `countdown` |
 | BAŞLA | `go` bir oktav yukarı, uzun | `events` `go` |
-| Boost (her kaynak: rüzgâr tüneli, hız şeridi, turbo, gruba dönüş) | `boost` yükselen hışırtı, **tek ses** | araçta `boostSeq` değişimi |
+| Boost (her kaynak: rüzgâr tüneli, hız şeridi, turbo) | `boost` yükselen hışırtı, **tek ses** | araçta `boostSeq` değişimi |
 | Hız şeridine giriş | `pad` elektrikli vızıltı (boostun üstüne) | `boostSeq` + `onPad` |
 | Drift sürüyor | `skid` döngüsü; düzey drift eden araç sayısıyla | `car.drift` |
 | Eşya kutusu | `itemGot` arpej | `events` `item got` |

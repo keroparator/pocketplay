@@ -59,10 +59,10 @@ const CATCHUP_GAP = 195;
  *  (Önceki 55 m / 2 sn çok sıktı: çöl yarışında 3 dakikada ~20 bildirim.) */
 const CATCHUP_OFFSCREEN_GAP = 92;
 const CATCHUP_DELAY = 3;
-/** Geri konan araç kadrajdaki grubun son aracının bu kadar (m) gerisine konur. */
-const CATCHUP_BEHIND = 3;
-/** Konacağı nokta bu kenar payıyla (NDC) kadraj içinde olmalı; değilse öne alınır. */
-const CATCHUP_FRAME = 0.8;
+/** Öndeki geri getirilecek araç en çok bu kadar sn beklenir (kadraj sınırında gidip gelen biri kilitlemesin). */
+const CATCHUP_WAIT = 5;
+/** Geri konan araç, sıralamada hemen önündeki aracın bu kadar (m) gerisine konur. */
+const CATCHUP_BEHIND = 6;
 /** Geri getirilen araç bu kadar sn yeniden geri getirilmez (art arda geri getirme olmasın). */
 const CATCHUP_COOLDOWN = 8;
 
@@ -611,62 +611,75 @@ function step(dt: number) {
   if (endAt != null && raceTime >= endAt) endRace();
 }
 
-/** Micro Machines kuralı: kadraj dışında kalan ve çok geride olan araç, grubun arkasına geri konur.
- *  Burada yalnız karar verilir; yer, araç görünmez kaldığı 0,7 sn'nin sonunda `catchUpPlace` ile o anki
- *  gruba göre seçilir (önceden karar anında seçiliyordu: grup o sürede ~20 m ilerliyor, araç kadrajın
- *  altından giriyordu). */
+/** Micro Machines kuralı: kadraj dışında kalan ve çok geride olan araç, gruba geri getirilir. Geri getirme
+ *  sıra kazandırmaz (bilerek frenleyip ışınlanma hilesi): araç, karar anında önünde olanların en gerisindekinin
+ *  arkasına konur ve boost almaz. Burada yalnız karar verilir; yer, araç görünmez kaldığı 0,7 sn'nin sonunda
+ *  `catchUpPlace` ile öndekinin o anki konumuna göre seçilir. */
 function catchUpCheck(dt: number) {
   if (phase !== 'race') return;
-  const active = cars.filter((c) => c.finished == null && c.respawn <= 0);
-  if (active.length < 2) return;
+  const running = cars.filter((c) => c.finished == null);
+  const active = running.filter((c) => c.respawn <= 0);
+  if (!active.length || running.length < 2) return;
   const lead = Math.max(...active.map((c) => c.dist));
-  for (const c of active) {
-    const v = views.get(c.id)!;
-    const off = camera.offscreen(v.root.position);
+  /** Geri getirilecek kadar geride mi. */
+  const far = (c: Car) => {
     const behind = lead - c.dist;
+    return behind > CATCHUP_GAP || (behind > CATCHUP_OFFSCREEN_GAP && !c.air && camera.offscreen(views.get(c.id)!.root.position));
+  };
+  for (const c of active) {
     c.catchCd = Math.max(0, c.catchCd - dt);
     if (c.ghost > 0 || c.catchCd > 0) c.offT = 0;
-    else if ((off && behind > CATCHUP_OFFSCREEN_GAP && !c.air) || behind > CATCHUP_GAP) c.offT += dt;
-    else c.offT = Math.max(0, c.offT - dt * 2);
-    if (c.offT > CATCHUP_DELAY) {
-      c.offT = 0;
-      c.respawn = 0.7;
-      c.falling = false;
-      // Yedek hedef (araç konmadan grup kaybolursa); asıl yer catchUpPlace'te.
-      c.respawnDist = Math.max(c.dist, lead - 20);
-      c.respawnS = cur.track.wrap(c.respawnDist);
-      c.catchCd = CATCHUP_COOLDOWN;
-      stats.catchups++;
-      hud.toast(`${c.name} gruba geri getirildi`, c.color);
-    }
+    else if (far(c)) c.offT += dt;
+    else c.offT = Math.max(0, Math.min(c.offT, CATCHUP_DELAY) - dt * 2);
+    if (c.offT <= CATCHUP_DELAY) continue;
+    const ahead = running.filter((o) => o.dist > c.dist);
+    if (!ahead.length) continue;
+    // Hemen öndeki de geri getirilecekse ya da o an yeniden konuyorsa önce o. Bekleme hep öndekine doğru
+    // olduğundan döngü olmaz; bekleme süresindeki (catchCd) araç beklenmez, bekleme CATCHUP_WAIT ile sınırlı.
+    const next = ahead.reduce((a, b) => (b.dist < a.dist ? b : a));
+    const wait = next.respawn > 0 || (next.ghost <= 0 && next.catchCd <= 0 && far(next));
+    if (wait && c.offT <= CATCHUP_DELAY + CATCHUP_WAIT) continue;
+    c.offT = 0;
+    c.respawn = 0.7;
+    c.falling = false;
+    c.catchAhead = ahead.map((o) => o.id);
+    // Yedek hedef: olduğu yer; asıl yer catchUpPlace'te.
+    c.respawnDist = c.dist;
+    c.respawnS = cur.track.wrap(c.dist);
+    c.respawnV = RESPAWN_V;
+    c.catchCd = CATCHUP_COOLDOWN;
+    stats.catchups++;
+    hud.toast(`${c.name} gruba geri getirildi`, c.color);
   }
 }
 
-const _cp = new THREE.Vector3();
-/** Gruba geri getirilen aracın yeri ve hızı, konmadan hemen önce: kadrajdaki grubun son aracının
- *  CATCHUP_BEHIND m gerisi; o nokta ekranın alt kenarına çok yakınsa kadraj içine girene kadar öne. Hız
- *  grubun ortalaması (üstüne standart boost, physics.ts). Rampa/boşluk/çamur üstüne konmaz. */
+/** Gruba geri getirilen aracın yeri ve hızı, konmadan hemen önce: karar anında önünde olanlardan en
+ *  gerideki aracın CATCHUP_BEHIND m gerisi, onun hızıyla. Rampa/boşluk/çamura denk gelirse geriye kayılır
+ *  (kendi ilerlemesinin gerisine inmeden); hiçbir durumda öndeki araca yetişecek yere konmaz. */
 function catchUpPlace(c: Car) {
   const track = cur.track;
-  const others = cars.filter((o) => o !== c && o.finished == null && o.respawn <= 0);
-  if (!others.length) return;
-  const vis = others.filter((o) => !camera.offscreen(views.get(o.id)!.root.position, 1.0));
-  const pack = vis.length ? vis : others;
-  let tail = Infinity, front = -Infinity, vSum = 0;
-  for (const o of pack) {
-    tail = Math.min(tail, o.dist);
-    front = Math.max(front, o.dist);
-    vSum += Math.abs(o.v);
+  const ahead = cars.filter((o) => o !== c && o.finished == null && o.dist > c.dist);
+  // Karar anından sonra geçenler sayılmaz; saklananların hiçbiri kalmadıysa o anki öndekiler.
+  const saved = ahead.filter((o) => c.catchAhead?.includes(o.id));
+  const pool = saved.length ? saved : ahead;
+  const next = pool.length ? pool.reduce((a, b) => (b.dist < a.dist ? b : a)) : null;
+  const limit = next ? next.dist : c.dist;
+  const start = Math.max(c.dist, limit - CATCHUP_BEHIND);
+  const unsafe = (x: number) => unsafeAt(track, track.wrap(x));
+  const bad = (x: number) => unsafe(x) || track.zoneAt(track.wrap(x), 0)?.kind === 'mud';
+  let target = start;
+  while (target > c.dist && bad(target)) target = Math.max(c.dist, target - 4);
+  // Kendi yerine kadar güvenli nokta yok: önce öndekinin gerisinde kalan ileri noktalar, o da yoksa
+  // (rampa/boşluk dibi) rampadan önceye; ikisi de sıra kazandırmaz.
+  if (bad(target)) {
+    let x = start + 2;
+    while (x < limit - 0.5 && bad(x)) x += 2;
+    if (x < limit - 0.5) target = x;
+    else for (let i = 0; i < 30 && unsafe(target); i++) target -= 4;
   }
-  let target = tail - CATCHUP_BEHIND;
-  while (target < front && camera.offscreen(track.world(track.wrap(target), 0, _cp), CATCHUP_FRAME)) target += 2;
-  target = Math.max(target, c.dist);
-  let tries = 0;
-  const bad = (x: number) => unsafeAt(track, track.wrap(x)) || track.zoneAt(track.wrap(x), 0)?.kind === 'mud';
-  while (bad(target) && tries++ < 30) target += 4;
   c.respawnS = track.wrap(target);
   c.respawnDist = target;
-  c.respawnV = clamp(vSum / pack.length, RESPAWN_V, MAX_SPEED);
+  c.respawnV = next ? clamp(Math.abs(next.v), RESPAWN_V, MAX_SPEED) : RESPAWN_V;
 }
 
 // ------------------------------------------------------------------ platform bağlantısı

@@ -1,4 +1,4 @@
-/* Kupa ara tablosu (standings.ts) ve menüdeki mod satırı. 3–4 m'den okunur: satır ~2rem yazı. */
+/* Kupa ara tablosu (standings.ts). 3–4 m'den okunur: satır ~2rem yazı. */
 .cuptable { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; background: rgb(18 18 20 / 0.55); }
 #hud .cbox { background: rgb(28 28 32 / 0.95); }
 .cbox { width: min(56rem, 92vw); box-sizing: border-box; padding: 1.4rem 2rem 1.2rem; }
@@ -25,14 +25,6 @@
 .cr.lead .tot { color: var(--admin); }
 .cfoot { font-size: 1.3rem; color: var(--text); background: rgb(28 28 32 / 0.85); padding: 0.6rem 1.4rem; border-radius: 999px; }
 .cfoot b { color: var(--admin); }
-
-/* Menü: mod satırı kartların üstünde; kupada kartlar sönük (pistler rastgele). */
-.select .opt.mode .v { min-width: 9rem; }
-.select .opt.mode .v::before { content: '‹ '; color: var(--muted); }
-.select .opt.mode .v::after { content: ' ›'; color: var(--muted); }
-.cards.off { opacity: 0.32; filter: grayscale(0.6); }
-.cards.off .card.on { border-color: transparent; box-shadow: none; transform: none; }
-.cards.off .card.on path:last-child { stroke: #a1a1aa; }
 
 /* Açılış turunda kupa ilerlemesi ("Kupa · Yarış 2/3"). */
 .intro .cupn { color: var(--accent); }

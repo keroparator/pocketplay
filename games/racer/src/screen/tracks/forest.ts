@@ -25,7 +25,7 @@ const dirt = new THREE.Color(G.edge);
 const CREEK_GAP = 13;
 
 export const forest: TrackDef = {
-  info: { id: 'forest', title: 'Kozalak Korusu', sub: 'Çam ormanı · çamur, kütük rampası, dere atlayan patika' },
+  info: { id: 'forest', title: 'Kozalak Korusu', sub: 'Çamurlu yol, dere atlayan patika' },
   halfWidth: 7.5,
   points: [
     [0, 0, 0], // 0 başlangıç, giriş düzlüğü (doğu)

@@ -1,7 +1,8 @@
 // Ekran HUD'u (HTML overlay): sıralama, tur, afiş, bildirim, geri sayım ve başlangıç ışıkları,
-// SON TUR duyurusu, açılış turu yazısı, isim etiketleri ve araç üstü eşya simgeleri, mini harita, pist seçimi. Sade, TV'den
-// okunur. Sonuç/kürsü ekranı podium.ts'de.
+// SON TUR duyurusu, açılış turu yazısı, isim etiketleri ve araç üstü eşya simgeleri, mini harita. Sade, TV'den
+// okunur. Pist seçimi select.ts'de, sonuç/kürsü ekranı podium.ts'de.
 import './hud.css';
+import { SelectScreen } from './select';
 import type { ItemKind, TrackInfo } from '../protocol';
 import { fmtTime } from './util';
 
@@ -59,6 +60,7 @@ export class Hud {
   private tagsEl = h('tags');
   private mini = h('minimap panel');
   private selectEl = h('select hidden');
+  private select = new SelectScreen(this.selectEl);
   private tags = new Map<string, HTMLElement>();
   private bannerT = 0;
   private announceT = 0;
@@ -80,9 +82,10 @@ export class Hud {
 
   // ---------------------------------------------------- seçim
   /**
-   * Pist seçimi (oyun menüsü). Yönetici ortak kumandayla gezer: ↑↓ satır, ←→ değer, A seç.
-   * focus: odaktaki satır ('mode' | 'track' | 'bots' | 'start'); bots null ise bot satırı yok.
-   * cup: mod satırı (Tek yarış / Kupa); kupada pist kartları sönük, pistler rastgele.
+   * Pist seçimi (oyun menüsü, select.ts). Yönetici ortak kumandayla gezer: kartlarda ←→ pist, ↓ şerit;
+   * şeritte ←→ Mod / Botlar / BAŞLA, A seç, ↑ kartlar.
+   * focus: odaktaki öğe ('mode' | 'track' | 'bots' | 'start'); bots null ise bot kutusu yok.
+   * cup: Tek yarış / Kupa; kupada üç kart eşit, pistler rastgele.
    */
   showSelect(
     tracks: { info: TrackInfo; path: string }[],
@@ -94,30 +97,10 @@ export class Hud {
     focus = 'track',
     cup: { on: boolean; races: number } = { on: false, races: 0 },
   ) {
-    this.selectEl.classList.remove('hidden');
-    const cards = tracks
-      .map(
-        (t, i) => `<div class="card${i === sel ? ' on' : ''}">
-          <svg viewBox="0 0 320 180"><path d="${t.path}" fill="none" stroke="#3a3a42" stroke-width="16" stroke-linejoin="round"/>
-          <path d="${t.path}" fill="none" stroke="${i === sel ? '#ff5a36' : '#a1a1aa'}" stroke-width="6" stroke-linejoin="round"/></svg>
-          <h2>${esc(t.info.title)}</h2><p>${esc(t.info.sub)}</p></div>`,
-      )
-      .join('');
-    const pl = players.map((p) => `<div class="p"><span class="dot" style="background:${p.color}"></span>${esc(p.name)}</div>`).join('');
-    const botText = bots ? (bots.on ? (bots.n ? `8'e tamamla · +${bots.n} bot` : 'Botlara yer yok') : 'Kapalı') : '';
-    const opts =
-      (bots
-        ? `<div class="opt${focus === 'bots' ? ' focus' : ''}${bots.on ? '' : ' off'}"><span class="k">Botlar</span><span class="v">${botText}</span></div>`
-        : '') + `<div class="go${focus === 'start' ? ' focus' : ''}">BAŞLA</div>`;
-    const hint = standalone
-      ? '<b>Oklar</b> gez · <b>Enter</b> seç'
-      : `<b>${esc(adminName)}</b> kumandayla seçer · yön ve A`;
-    const modeText = cup.on ? `Kupa · ${cup.races} yarış` : 'Tek yarış';
-    const mode = `<div class="opts"><div class="opt mode${focus === 'mode' ? ' focus' : ''}"><span class="k">Mod</span><span class="v">${modeText}</span></div></div>`;
-    this.selectEl.innerHTML = `<h1>Roket <span>Ralli</span></h1>${mode}<div class="cards${focus === 'track' ? ' focus' : ''}${cup.on ? ' off' : ''}">${cards}</div><div class="opts">${opts}</div><div class="players">${pl}</div><div class="hint">${hint}</div>`;
+    this.select.show({ tracks, sel, adminName, players, standalone, bots, focus, cup });
   }
   hideSelect() {
-    this.selectEl.classList.add('hidden');
+    this.select.hide();
   }
 
   // ---------------------------------------------------- yarış

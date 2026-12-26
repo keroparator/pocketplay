@@ -117,7 +117,7 @@ function loadTrack(i: number) {
     const rockets = new Rockets(track);
     const springs = new Springs(track);
     world.root.add(boxes.mesh, rockets.group, springs.group);
-    L = { track, world, boxes, rockets, springs, card: track.outline(320, 180, 18).d, mini: track.outline(260, 200, 14) };
+    L = { track, world, boxes, rockets, springs, card: track.outline(260, 200, 14).d, mini: track.outline(260, 200, 14) };
     loaded.set(i, L);
   }
   if (cur === L) return;
@@ -243,7 +243,7 @@ function refreshSelect() {
 
 const cardPaths: string[] = [];
 function cardPath(i: number) {
-  return (cardPaths[i] ??= loaded.get(i)?.card ?? new Track(DEFS[i]).outline(320, 180, 18).d);
+  return (cardPaths[i] ??= loaded.get(i)?.card ?? new Track(DEFS[i]).outline(260, 200, 14).d);
 }
 
 function clearCars() {

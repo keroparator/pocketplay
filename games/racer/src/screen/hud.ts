@@ -1,7 +1,8 @@
-// Ekran HUD'u (HTML overlay): sıralama, tur, afiş, bildirim, geri sayım ve başlangıç ışıkları,
-// SON TUR duyurusu, açılış turu yazısı, isim etiketleri ve araç üstü eşya simgeleri, mini harita, pist seçimi. Sade, TV'den
+// Ekran HUD'u (HTML overlay): sıralama, tur, duyurular (notice.ts), geri sayım ve başlangıç ışıkları,
+// açılış turu yazısı, isim etiketleri ve araç üstü eşya simgeleri, mini harita, pist seçimi. Sade, TV'den
 // okunur. Sonuç/kürsü ekranı podium.ts'de.
 import './hud.css';
+import { Notices, type Notice } from './notice';
 import type { ItemKind, TrackInfo } from '../protocol';
 import { fmtTime } from './util';
 
@@ -29,8 +30,6 @@ export interface StandRow {
   name: string;
   color: string;
   place: number;
-  lap: number;
-  laps: number;
   time: number | null;
 }
 
@@ -48,25 +47,22 @@ export interface TagInfo {
 }
 
 export class Hud {
-  private stand = h('standings panel');
-  private lap = h('lapbox panel');
-  private bannerEl = h('banner');
-  private toasts = h('toasts');
+  private stand = h('standings');
+  private lap = h('lap panel');
+  private notices = new Notices(() => this.noticeRoom());
   private countEl = h('count');
   private lightsEl = h('lights', '<i></i><i></i><i></i>');
-  private announceEl = h('announce', '<span></span>');
   private introEl = h('intro hidden');
   private tagsEl = h('tags');
   private mini = h('minimap panel');
   private selectEl = h('select hidden');
   private tags = new Map<string, HTMLElement>();
-  private bannerT = 0;
-  private announceT = 0;
   private miniDots = new Map<string, SVGCircleElement>();
-  private standKey = '';
+  /** Sıralama satırları (araç id'siyle korunur, sıra değişince kayar). */
+  private standRows = new Map<string, { el: HTMLElement; key: string }>();
 
   constructor(private root: HTMLElement) {
-    root.append(this.tagsEl, this.stand, this.lap, this.mini, this.introEl, this.bannerEl, this.announceEl, this.toasts, this.lightsEl, this.countEl, this.selectEl);
+    root.append(this.tagsEl, this.notices.el, this.stand, this.lap, this.mini, this.introEl, this.lightsEl, this.countEl, this.selectEl);
   }
 
   setRaceVisible(on: boolean) {
@@ -122,19 +118,53 @@ export class Hud {
 
   // ---------------------------------------------------- yarış
   setStandings(rows: StandRow[]) {
-    const key = JSON.stringify(rows.map((r) => [r.id, r.lap, r.time != null]));
-    if (key === this.standKey) return;
-    this.standKey = key;
-    this.stand.innerHTML = rows
-      .map(
-        (r) => `<div class="row${r.place === 1 ? ' first' : ''}"><span class="pl">${r.place}</span><span class="dot" style="background:${r.color}"></span>
-        <span class="nm">${esc(r.name)}</span><span class="lp${r.time != null ? ' fin' : ''}">${r.time != null ? fmtTime(r.time) : `${r.lap}/${r.laps}`}</span></div>`,
-      )
-      .join('');
+    const seen = new Set<string>();
+    rows.forEach((r, i) => {
+      seen.add(r.id);
+      let row = this.standRows.get(r.id);
+      if (!row) {
+        row = { el: h('r', '<i></i><span class="nm"></span><em></em>'), key: '' };
+        this.standRows.set(r.id, row);
+        this.stand.append(row.el);
+      }
+      const key = JSON.stringify([i, r.place, r.name, r.color, r.time]);
+      if (key === row.key) return;
+      row.key = key;
+      const [num, name, time] = row.el.children as unknown as HTMLElement[];
+      num.textContent = String(r.place);
+      num.style.background = r.color;
+      name.textContent = r.name;
+      time.textContent = r.time != null ? fmtTime(r.time) : '';
+      row.el.classList.toggle('f', i === 0);
+      // Birinci satır daha yüksek; sonrakiler onun altından eşit aralıkla.
+      row.el.style.transform = `translateY(${i ? 2.78 + (i - 1) * 2.33 : 0}rem)`;
+      row.el.style.zIndex = String(rows.length - i);
+    });
+    for (const [id, row] of this.standRows) if (!seen.has(id)) {
+      row.el.remove();
+      this.standRows.delete(id);
+    }
+    this.stand.style.height = rows.length ? `${2.5 + (rows.length - 1) * 2.33}rem` : '';
   }
 
   setLap(lap: number, laps: number, time: number) {
     this.lap.innerHTML = `<div class="l">TUR</div><div class="v">${lap}<small>/${laps}</small></div><div class="t">${fmtTime(time)}</div>`;
+    // Lider son turdayken kutu turuncu.
+    this.lap.classList.toggle('son', laps > 1 && lap === laps);
+  }
+
+  // ---------------------------------------------------- duyurular
+  notice(n: Notice) {
+    this.notices.push(n);
+  }
+
+  /** Ekranın ortasında, sıralama ile tur kutusuna binmeden kullanılabilecek genişlik (px). */
+  private noticeRoom() {
+    const mid = innerWidth / 2;
+    const s = this.stand.getBoundingClientRect();
+    const l = this.lap.getBoundingClientRect();
+    const half = Math.min(s.width ? mid - s.right : mid, l.width ? l.left - mid : mid);
+    return 2 * half - parseFloat(getComputedStyle(document.documentElement).fontSize);
   }
 
   /**
@@ -157,20 +187,6 @@ export class Hud {
     if (go) this.countTimer = window.setTimeout(() => this.countdown(null), 1000);
   }
   private countTimer = 0;
-
-  /** Herkesi ilgilendiren kısa duyuru (SON TUR): ekranı boydan geçen şerit, time sn. */
-  announce(text: string, time = 1.8) {
-    // Duyuru sürerken üstteki olay afişi kapanır (aynı yerde üst üste binmesin).
-    this.bannerEl.className = 'banner';
-    this.bannerT = 0;
-    this.announceT = time;
-    const span = this.announceEl.firstElementChild as HTMLElement;
-    span.textContent = text;
-    this.announceEl.className = 'announce';
-    void this.announceEl.offsetWidth;
-    this.announceEl.style.setProperty('--dur', `${time}s`);
-    this.announceEl.className = 'announce on';
-  }
 
   /**
    * Açılış turu yazısı: köşede pist adı ve tur sayısı, sağ altta sessiz atlama göstergesi.
@@ -197,27 +213,8 @@ export class Hud {
     this.tagSize.clear();
   }
 
-  banner(text: string, accent = false, time = 1.8) {
-    if (this.announceT > 0) return this.toast(text);
-    this.bannerEl.textContent = text;
-    this.bannerEl.className = `banner on${accent ? ' accent' : ''}`;
-    this.bannerT = time;
-  }
-
-  toast(text: string, color?: string) {
-    const t = h('toast', `${color ? `<span class="dot" style="background:${color}"></span>` : ''}${esc(text)}`);
-    this.toasts.prepend(t);
-    while (this.toasts.children.length > 4) this.toasts.lastElementChild!.remove();
-    setTimeout(() => t.classList.add('out'), 2600);
-    setTimeout(() => t.remove(), 3100);
-  }
-
   tick(dt: number) {
-    if (this.announceT > 0) this.announceT -= dt;
-    if (this.bannerT > 0) {
-      this.bannerT -= dt;
-      if (this.bannerT <= 0) this.bannerEl.className = 'banner';
-    }
+    this.notices.tick(dt);
   }
 
   /** Etiketlerin yumuşatılmış dikey kayması (çakışma çözümü), ve ölçülen boyutları. */
@@ -327,13 +324,9 @@ export class Hud {
   }
 
   // ---------------------------------------------------- faz değişimi
-  /** Afiş, bildirim, sayım ve duyuruları temizle (faz değişiminde). */
+  /** Duyuruları ve sayımı temizle (faz değişiminde). */
   clearEvents() {
-    this.toasts.innerHTML = '';
-    this.bannerEl.className = 'banner';
-    this.bannerT = 0;
-    this.announceEl.className = 'announce';
-    this.announceT = 0;
+    this.notices.clear();
     this.countdown(null);
     this.intro(null);
   }

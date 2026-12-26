@@ -184,7 +184,7 @@ function setAway(c: Car, on: boolean) {
   if (c.away === on) return;
   c.away = on;
   c.skill = on ? AWAY_SKILL : 1;
-  if (phase === 'race' && c.finished == null) hud.toast(on ? `${c.name} koptu, bot sürüyor` : `${c.name} geri döndü`, c.color);
+  if (phase === 'race' && c.finished == null) hud.notice({ kind: on ? 'off' : 'back', name: c.name, color: c.color, text: on ? 'koptu, bot sürüyor' : 'geri döndü' });
 }
 
 /** Yarışa girecek botlar: oyuncuların kullanmadığı ad ve renklerle. */
@@ -457,7 +457,7 @@ function onPhys(e: PhysEvent) {
     if (e.impact > 9) send(c, { land: 1 });
   } else if (e.type === 'fall') {
     stats.falls++;
-    hud.toast(`${c.name} düştü!`, c.color);
+    hud.notice({ kind: 'fall', name: c.name, color: c.color, text: 'düştü!' });
   } else if (e.type === 'scrape') {
     particles.sparkBurst(c.pos.clone().setY(c.pos.y + 0.6), 0xffc04a, 8, 9, 0.7);
   }
@@ -468,7 +468,7 @@ function onRocketHit(t: Car, r: { owner: Car; pos: THREE.Vector3 }) {
     t.shield = 0;
     particles.burst(r.pos, 0x66e0ff, 20, 10, 0.9, 0.6, 1);
     stats.blocks++;
-    hud.toast(`${t.name} kalkanla korundu`, t.color);
+    hud.notice({ kind: 'shield', name: t.name, color: t.color, text: 'kalkanla korundu!' });
     events.emit('rocket', { id: t.id, action: 'block' });
     return;
   }
@@ -482,7 +482,7 @@ function onRocketHit(t: Car, r: { owner: Car; pos: THREE.Vector3 }) {
   t.airT = 0;
   particles.explosion(r.pos);
   camera.shake(0.45);
-  hud.banner(`${t.name} roketlendi!`, true, 1.5);
+  hud.notice({ kind: 'rocket', name: t.name, color: t.color, text: 'roketlendi!' });
   send(t, { hit: 1 });
 }
 
@@ -494,7 +494,7 @@ function onSpringHit(t: Car, sp: Spring) {
     particles.burst(at, 0x66e0ff, 20, 10, 0.9, 0.6, 1);
     stats.blocks++;
     mech.springs.block++;
-    hud.toast(`${t.name} kalkanla korundu`, t.color);
+    hud.notice({ kind: 'shield', name: t.name, color: t.color, text: 'kalkanla korundu!' });
     events.emit('spring', { id: t.id, action: 'block' });
     return;
   }
@@ -503,7 +503,7 @@ function onSpringHit(t: Car, sp: Spring) {
   springLaunch(t);
   particles.burst(at, 0xffc933, 16, 8, 0.9, 0.6, 1.2);
   if (t.finished == null) camera.shake(0.25);
-  hud.toast(`${t.name} zıpladı!`, t.color);
+  hud.notice({ kind: 'spring', name: t.name, color: t.color, text: 'zıpladı!' });
   events.emit('spring', { id: t.id, action: 'hit' });
   send(t, { hit: 1 });
 }
@@ -588,8 +588,10 @@ function step(dt: number) {
       firstFinish ??= raceTime;
       rank();
       send(c, { fin: c.place });
-      hud.toast(`${c.name} bitirdi · ${c.place}.`, c.color);
-      if (finishCount === 1) hud.banner(`${c.name} kazandı!`, false, 2.2);
+      // İlk bitiren için yalnız KAZANDI.
+      hud.notice(finishCount === 1
+        ? { kind: 'win', name: c.name, color: c.color, text: 'kazandı!' }
+        : { kind: 'finish', name: c.name, color: c.color, text: `bitirdi · ${c.place}.` });
       events.emit('finish', { id: c.id, name: c.name, place: c.place, time: raceTime, bot: c.bot });
       particles.burst(c.pos.clone().setY(c.pos.y + 2), 0xffc933, 30, 12, 1, 1, 1.2);
       continue;
@@ -601,7 +603,7 @@ function step(dt: number) {
       if (!lastLapShown) {
         // Tek duyuru: lider son tura girince (ilk giren her zaman lider).
         lastLapShown = true;
-        hud.announce('SON TUR', 1.8);
+        hud.notice({ kind: 'lastLap', text: 'son tur!' });
         events.emit('lastLap', { id: c.id, name: c.name });
       }
     }
@@ -649,7 +651,7 @@ function catchUpCheck(dt: number) {
     c.respawnV = RESPAWN_V;
     c.catchCd = CATCHUP_COOLDOWN;
     stats.catchups++;
-    hud.toast(`${c.name} gruba geri getirildi`, c.color);
+    hud.notice({ kind: 'regroup', name: c.name, color: c.color, text: 'gruba geri getirildi' });
   }
 }
 
@@ -778,7 +780,7 @@ function render(dt: number) {
   sfx.frame(dt);
   if (podium.active) {
     // Kürsü kendi küçük sahnesini çizer; pist sahnesi ve etiketler çizilmez.
-    hud.tick(dt);
+    hud.tick(paused ? 0 : dt);
     podium.frame(dt, renderer, innerWidth, innerHeight);
     return;
   }
@@ -808,7 +810,7 @@ function render(dt: number) {
   camera.update(dt, time, camMode, subjects, INTRO_TIME - phaseT);
   cur.world.update(dt, camera.cam);
   catchUpCheck(dt);
-  hud.tick(dt);
+  hud.tick(paused ? 0 : dt);
   cupTable.tick(dt);
 
   // İsim etiketleri her karede; tablo ve harita 10 Hz.
@@ -839,7 +841,7 @@ function render(dt: number) {
   if (uiT <= 0 && (phase === 'race' || phase === 'countdown' || phase === 'intro')) {
     uiT = 0.1;
     const ranked = phase === 'race' ? rank() : cars;
-    hud.setStandings(ranked.map((c) => ({ id: c.id, name: c.name, color: c.color, place: c.place, lap: lapOf(c), laps: LAPS, time: c.finished })));
+    hud.setStandings(ranked.map((c) => ({ id: c.id, name: c.name, color: c.color, place: c.place, time: c.finished })));
     const leader = ranked.find((c) => c.finished == null) ?? ranked[0];
     if (leader) hud.setLap(lapOf(leader), LAPS, raceTime);
     const map = cur.mini.map;
@@ -900,6 +902,8 @@ requestAnimationFrame(frame);
     eventLog,
     skipIntro: () => skipIntro(),
     podiumObj: podium,
+    /** Test: duyuru göster (notice.ts). */
+    notice: hud.notice.bind(hud),
     stats,
     /** Mekanik sayaçları: boost kaynakları, driftler, eşya bantları, zemin bölgeleri, kestirme (tuning.ts). */
     mech,

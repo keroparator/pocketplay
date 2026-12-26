@@ -18,33 +18,24 @@ canvas#c { display: block; width: 100vw; height: 100vh; }
 #hud { position: fixed; inset: 0; pointer-events: none; font-family: var(--font); color: var(--text); user-select: none; }
 #hud .panel { background: rgb(28 28 32 / 0.82); border-radius: 14px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.3); }
 
-/* Sıralama */
-.standings { position: absolute; left: 1.2rem; top: 1.2rem; padding: 0.55rem 0.4rem; min-width: 15rem; }
-.standings .row { display: grid; grid-template-columns: 1.6rem 0.9rem 1fr auto; align-items: center; gap: 0.55rem; padding: 0.28rem 0.6rem; font-size: 1.15rem; font-weight: 600; transition: transform 0.25s; }
-.standings .pl { color: var(--muted); font-weight: 800; text-align: right; }
-.standings .row.first .pl { color: var(--admin); }
-.standings .dot { width: 0.9rem; height: 0.9rem; border-radius: 50%; }
-.standings .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 9rem; }
-.standings .lp { color: var(--muted); font-size: 0.9rem; font-weight: 500; }
-.standings .lp.fin { color: var(--ok); }
+/* Sıralama: ayrı satırlar, sıra numarası araç rengindeki kutuda. Satırlar transform ile yer değiştirir. */
+.standings { position: absolute; left: 1.2rem; top: 1.2rem; width: 12.5rem; }
+.standings .r { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 0.7rem; box-sizing: border-box; width: 11.5rem; height: 2.05rem; padding-right: 0.7rem; border-radius: 0.55rem; overflow: hidden; background: rgb(24 24 28 / 0.8); font-size: 1.1rem; font-weight: 600; transition: transform 0.35s ease-in-out; }
+.standings .r i { flex: none; display: grid; place-items: center; width: 2.2rem; height: 100%; font-style: normal; font-weight: 800; color: #17171a; }
+.standings .r.f { width: 12.5rem; height: 2.5rem; font-size: 1.3rem; font-weight: 800; }
+.standings .r.f i { width: 2.6rem; }
+.standings .nm { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.standings em { margin-left: auto; font-style: normal; font-size: 0.85rem; font-weight: 500; color: #dcdce2; font-variant-numeric: tabular-nums; }
 .tag svg { width: 100%; height: 100%; }
 
-/* Tur sayacı */
-.lapbox { position: absolute; right: 1.2rem; top: 1.2rem; padding: 0.6rem 1.2rem; text-align: right; }
-.lapbox .l { font-size: 0.85rem; color: var(--muted); font-weight: 600; letter-spacing: 0.08em; }
-.lapbox .v { font-size: 2.6rem; font-weight: 800; line-height: 1.05; }
-.lapbox .v small { font-size: 1.4rem; color: var(--muted); font-weight: 600; }
-.lapbox .t { font-size: 1rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-
-/* Olay afişi ve bildirimler */
-.banner { position: absolute; left: 0; right: 0; top: 16vh; text-align: center; font-size: 4.6rem; font-weight: 800; letter-spacing: 0.02em; color: #fff; text-shadow: 0 4px 0 rgb(0 0 0 / 0.35), 0 0 30px rgb(0 0 0 / 0.35); opacity: 0; transform: scale(0.8); transition: opacity 0.2s, transform 0.25s cubic-bezier(0.2, 1.6, 0.4, 1); }
-.banner.on { opacity: 1; transform: scale(1); }
-.banner.accent { color: var(--accent); }
-.toasts { position: absolute; left: 50%; bottom: 2.2rem; transform: translateX(-50%); display: flex; flex-direction: column-reverse; align-items: center; gap: 0.5rem; }
-.toast { padding: 0.55rem 1.2rem; font-size: 1.25rem; font-weight: 600; border-radius: 999px; background: rgb(28 28 32 / 0.85); display: flex; align-items: center; gap: 0.6rem; animation: tin 0.25s ease-out; }
-.toast .dot { width: 0.8rem; height: 0.8rem; border-radius: 50%; }
-.toast.out { opacity: 0; transition: opacity 0.4s; }
-@keyframes tin { from { opacity: 0; transform: translateY(0.6rem); } }
+/* Tur sayacı; lider son turdayken turuncu. */
+.lap { position: absolute; right: 1.2rem; top: 1.2rem; padding: 0.55rem 1.1rem; text-align: right; }
+.lap .l { font-size: 0.85rem; color: var(--muted); font-weight: 600; letter-spacing: 0.08em; }
+.lap .v { font-size: 2.6rem; font-weight: 800; line-height: 1.05; }
+.lap .v small { font-size: 1.4rem; color: var(--muted); font-weight: 600; }
+.lap .t { font-size: 1rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+#hud .lap.son { background: var(--accent); }
+#hud .lap.son, .lap.son .l, .lap.son .t, .lap.son .v small { color: #1a0b06; }
 
 /* Geri sayım ve başlangıç ışıkları (yalnız büyük ekran). Rakamın boyu ekran yüksekliğinin ~%30'u. */
 .count { position: absolute; inset: 0; display: grid; place-items: center; padding-top: 6vh; font-size: 42vh; line-height: 1; font-weight: 800; color: #fff; text-shadow: 0 1.2vh 0 rgb(0 0 0 / 0.3), 0 0 8vh rgb(0 0 0 / 0.45); opacity: 0; }
@@ -56,14 +47,6 @@ canvas#c { display: block; width: 100vw; height: 100vh; }
 .lights i { width: 7.5vh; height: 7.5vh; border-radius: 50%; background: #34343c; box-shadow: inset 0 -0.7vh 0 rgb(0 0 0 / 0.35); }
 .lights.n1 i:nth-child(-n + 1), .lights.n2 i:nth-child(-n + 2), .lights.n3 i { background: var(--red); box-shadow: inset 0 -0.7vh 0 rgb(0 0 0 / 0.2), 0 0 3.5vh rgb(255 59 48 / 0.75); }
 .lights.green i { background: var(--ok); box-shadow: inset 0 -0.7vh 0 rgb(0 0 0 / 0.15), 0 0 4.5vh rgb(61 220 132 / 0.85); }
-
-/* SON TUR: ekranı boydan geçen şerit, kısa. */
-.announce { position: absolute; left: 0; right: 0; top: 20vh; height: 19vh; display: grid; place-items: center; background: rgb(18 18 20 / 0.8); border-block: 0.6vh solid var(--accent); opacity: 0; clip-path: inset(0 100% 0 0); }
-.announce span { font-size: 13vh; line-height: 1; font-weight: 800; letter-spacing: 0.05em; color: var(--accent); }
-.announce.on { animation: ann var(--dur, 1.8s) cubic-bezier(0.2, 0.8, 0.3, 1) forwards; }
-.announce.on span { animation: annt var(--dur, 1.8s) ease-out forwards; }
-@keyframes ann { 0% { opacity: 1; clip-path: inset(0 100% 0 0); } 14% { clip-path: inset(0 0 0 0); } 86% { opacity: 1; clip-path: inset(0 0 0 0); } 100% { opacity: 1; clip-path: inset(0 0 0 100%); } }
-@keyframes annt { 0% { transform: translateX(8vw); } 20% { transform: translateX(0); } 100% { transform: translateX(-2vw); } }
 
 /* Açılış turu: pist adı ve sessiz atlama göstergesi. */
 .intro .ttl { position: absolute; left: 3vw; bottom: 7vh; text-shadow: 0 0.4vh 2vh rgb(0 0 0 / 0.55); }

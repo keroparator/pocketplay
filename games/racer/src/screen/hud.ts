@@ -1,10 +1,10 @@
 // Ekran HUD'u (HTML overlay): sıralama, tur, afiş, bildirim, geri sayım ve başlangıç ışıkları,
-// SON TUR duyurusu, açılış turu yazısı, isim etiketleri ve araç üstü eşya simgeleri, mini harita. Sade, TV'den
-// okunur. Pist seçimi select.ts'de, sonuç/kürsü ekranı podium.ts'de.
+// SON TUR duyurusu, açılış turu yazısı, isim etiketleri ve araç üstü eşya simgeleri, mini harita, pist seçimi. Sade, TV'den
+// okunur. Sonuç/kürsü ekranı podium.ts'de.
 import './hud.css';
-import { SelectScreen } from './select';
 import type { ItemKind, TrackInfo } from '../protocol';
 import { fmtTime } from './util';
+import { SelectScreen } from './select';
 
 export const ICONS: Record<ItemKind, string> = {
   rocket:

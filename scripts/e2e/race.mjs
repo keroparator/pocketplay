@@ -130,26 +130,44 @@ export async function runKeyboard(browser, base) {
   await waitFor(() => page.evaluate(() => window.__racer?.phase === 'select'), 'pist seçimi', 30_000);
   const r = (fn) => page.evaluate(fn);
   const row = (name, what) => waitFor(() => r(() => window.__racer.menuRow).then((x) => x === name), what).catch(() => false);
-  // Mod satırı (pistin üstünde): Kupa seçilince pist satırı kalkar, tekrar Tek yarış.
+  // Üstte pist kartları, altta yatay şerit: Mod, BAŞLA (doğrudan açılışta bot kutusu yok).
   check((await r(() => window.__racer.menuRow)) === 'track' && (await r(() => window.__racer.mode)) === 'single', 'menü pistte, mod Tek yarış');
-  await page.keyboard.press('ArrowUp');
-  check(await row('mode', 'mod satırı'), '↑ → mod satırı');
+  await page.keyboard.press('ArrowDown');
+  check(await row('start', 'BAŞLA'), '↓ → şeritte BAŞLA');
   await page.keyboard.press('ArrowRight');
-  check(await waitFor(() => r(() => window.__racer.mode === 'cup'), 'kupa').catch(() => false), '→ mod Kupa');
-  check(await r(() => document.querySelector('.cards')?.classList.contains('off')), 'kupada pist kartları sönük');
-  await shot(page, 'racer-menu-cup');
-  await page.keyboard.press('ArrowDown');
-  check(await row('start', 'BAŞLA (kupa)'), 'kupada ↓ → BAŞLA (pist satırı yok)');
-  await page.keyboard.press('ArrowUp');
-  await row('mode', 'mod satırı');
+  await sleep(150);
+  check((await r(() => window.__racer.menuRow)) === 'start', '→ uçta (BAŞLA) durur');
   await page.keyboard.press('ArrowLeft');
-  check(await waitFor(() => r(() => window.__racer.mode === 'single'), 'tek yarış').catch(() => false), '← mod Tek yarış');
-  await page.keyboard.press('ArrowDown');
-  check(await row('track', 'pist satırı'), '↓ → pist satırı');
+  check(await row('mode', 'mod kutusu'), '← → Mod (bot kutusu yok)');
+  await page.keyboard.press('ArrowLeft');
+  await sleep(150);
+  check((await r(() => window.__racer.menuRow)) === 'mode' && (await r(() => window.__racer.mode)) === 'single', '← uçta (Mod) durur, değer değişmez');
+  await page.keyboard.press('Enter');
+  check(await waitFor(() => r(() => window.__racer.mode === 'cup'), 'kupa').catch(() => false), 'Enter → mod Kupa');
+  check((await r(() => window.__racer.menuRow)) === 'mode', 'mod değişince odak Mod\'da kalır');
+  const bright = () =>
+    r(() => {
+      const cards = [...document.querySelectorAll('.cards.kupa .card')];
+      const op = (c, q) => Number(getComputedStyle(c.querySelector(q)).opacity);
+      return cards.length === 3 && cards.every((c) => op(c, '.dim') === 0 && op(c, '.fr') === 1);
+    });
+  check(await waitFor(bright, 'kupa kartları').catch(() => false), 'kupada üç kart da parlak ve çerçeveli');
+  await shot(page, 'racer-menu-cup');
+  await page.keyboard.press('ArrowUp');
+  await sleep(150);
+  check((await r(() => window.__racer.menuRow)) === 'mode', 'kupada ↑ bir şey yapmaz');
+  await page.keyboard.press('ArrowRight');
+  check(await row('start', 'BAŞLA (kupa)'), 'kupada → → BAŞLA');
+  await page.keyboard.press('ArrowLeft');
+  await row('mode', 'mod kutusu');
+  await page.keyboard.press('Enter');
+  check(await waitFor(() => r(() => window.__racer.mode === 'single'), 'tek yarış').catch(() => false), 'Enter → mod Tek yarış');
+  await page.keyboard.press('ArrowUp');
+  check(await row('track', 'pist kartları'), '↑ → pist kartları');
   await page.keyboard.press('ArrowRight');
   check(await waitFor(() => r(() => window.__racer.sel === 1), 'sağ ok').catch(() => false), '→ sonraki pist');
   await page.keyboard.press('ArrowDown');
-  check(await waitFor(() => r(() => window.__racer.menuRow === 'start'), 'BAŞLA').catch(() => false), '↓ → BAŞLA (bot satırı yok)');
+  check(await row('start', 'BAŞLA'), '↓ → BAŞLA');
   await page.keyboard.press('Enter');
   await waitFor(() => r(() => window.__racer.phase !== 'select'), 'başla');
   check(true, 'Enter → yarış başladı');

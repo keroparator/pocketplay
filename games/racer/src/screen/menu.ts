@@ -1,15 +1,16 @@
 // Roket Ralli — ana ekrandaki oyun menüsü (mod/pist seçimi, kupa ara tablosu ve sonuç). Yönetici
-// ortak kumandayla gezer: ↑↓ satır, ←→ değer, A seç. Satırlar: mod (Tek yarış / Kupa), pist
-// (yalnız tek yarışta; kupada pistler rastgele), botlar (platformda), BAŞLA.
+// ortak kumandayla gezer. Üstte pist kartları (yalnız tek yarışta; kupada pistler rastgele), altta
+// yatay şerit: Mod (Tek yarış / Kupa), Botlar (platformda), BAŞLA.
+// Kartlarda: ←→ pist, ↓ BAŞLA, A başlat. Şeritte: ←→ gez (uçta durur), A değiştir/başlat, ↑ kartlar.
 import type { PadKey } from '@pocketplay/sdk';
 
 export type MenuRow = 'mode' | 'track' | 'bots' | 'start';
 
 export interface MenuCtx {
   phase(): string;
-  /** Bot satırı gösterilsin mi (platformda evet; doğrudan açılışta bot sayısı adresten). */
+  /** Bot kutusu gösterilsin mi (platformda evet; doğrudan açılışta bot sayısı adresten). */
   hasBots: boolean;
-  /** Kupa modu seçili mi (pist satırı yok olur). */
+  /** Kupa modu seçili mi (pist kartları seçilmez). */
   cup(): boolean;
   toggleMode(): void;
   track(dir: -1 | 1): void;
@@ -24,19 +25,19 @@ export interface MenuCtx {
 }
 
 export function createMenu(ctx: MenuCtx) {
-  const rows = (): MenuRow[] => {
-    const list: MenuRow[] = ['mode'];
-    if (!ctx.cup()) list.push('track');
-    if (ctx.hasBots) list.push('bots');
-    list.push('start');
-    return list;
-  };
-  // Odak satır adıyla tutulur (kupada pist satırı kaybolunca kaymasın).
+  /** Alt şeridin öğeleri, soldan sağa. */
+  const bar = (): MenuRow[] => (ctx.hasBots ? ['mode', 'bots', 'start'] : ['mode', 'start']);
+  // Odak adıyla tutulur (kupada kartlar seçilmez olunca kaymasın).
   let focus: MenuRow = 'track';
-  const current = (): MenuRow => (rows().includes(focus) ? focus : 'mode');
+  const current = (): MenuRow => (focus === 'track' && ctx.cup() ? 'mode' : focus);
+  const move = (to: MenuRow) => {
+    if (to === current()) return;
+    focus = to;
+    ctx.redraw();
+  };
 
   return {
-    /** Odaktaki satır. */
+    /** Odaktaki öğe. */
     get row(): MenuRow {
       return current();
     },
@@ -57,19 +58,17 @@ export function createMenu(ctx: MenuCtx) {
       }
       if (phase !== 'select') return;
       for (const k of pressed) {
-        const list = rows();
         const row = current();
-        if (k === 'up' || k === 'down') {
-          const i = list.indexOf(row);
-          const next = list[Math.max(0, Math.min(list.length - 1, i + (k === 'down' ? 1 : -1)))];
-          if (next !== focus) {
-            focus = next;
-            ctx.redraw();
-          }
+        if (row === 'track') {
+          if (k === 'left' || k === 'right') ctx.track(k === 'left' ? -1 : 1);
+          else if (k === 'down') move('start');
+          else if (k === 'a') return ctx.start();
         } else if (k === 'left' || k === 'right') {
-          if (row === 'mode') ctx.toggleMode();
-          else if (row === 'track') ctx.track(k === 'left' ? -1 : 1);
-          else if (row === 'bots') ctx.toggleBots();
+          const list = bar();
+          const i = list.indexOf(row) + (k === 'left' ? -1 : 1);
+          move(list[Math.max(0, Math.min(list.length - 1, i))]);
+        } else if (k === 'up') {
+          if (!ctx.cup()) move('track');
         } else if (k === 'a') {
           if (row === 'mode') ctx.toggleMode();
           else if (row === 'bots') ctx.toggleBots();

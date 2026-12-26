@@ -98,7 +98,7 @@ function inside(x: number, z: number) {
 }
 
 export const snow: TrackDef = {
-  info: { id: 'snow', title: 'Ayaz Geçidi', sub: 'Karlı dağ · buzlu virajlar, buz yarığı atlaması, donmuş göl' },
+  info: { id: 'snow', title: 'Ayaz Geçidi', sub: 'Buzlu virajlar, donmuş göl' },
   halfWidth: 8,
   points: POINTS,
   features: [

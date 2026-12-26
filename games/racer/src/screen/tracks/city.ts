@@ -30,7 +30,7 @@ const streetAt = (x: number, z: number) => {
 const parkAt = (x: number, z: number) => fbm(x / 60 + 7, z / 60 - 3) > 0.32;
 
 export const city: TrackDef = {
-  info: { id: 'city', title: 'Liman Şehri', sub: 'Şehir · dik virajlar, hız şeritleri, şantiye atlaması, ara sokak' },
+  info: { id: 'city', title: 'Liman Şehri', sub: 'Dik virajlar, şantiye atlaması' },
   halfWidth: 8,
   points: [
     [0, 0, 0], // 0 başlangıç, bulvar (doğu)

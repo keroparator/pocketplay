@@ -170,6 +170,35 @@ export const padFromBits = (bits: number): PadState =>
   Object.fromEntries(PAD_KEYS.map((k, i) => [k, !!(bits & (1 << i))])) as PadState;
 export const PAD_NONE: PadState = padFromBits(0);
 
+// ------------------------------------------------------------ telefondaki el (kart oyunları)
+
+/** Maça, kupa, karo, sinek. */
+export type Suit = 'S' | 'H' | 'D' | 'C';
+
+/** Oyun kâğıdı. r: 1 as, 2-10, 11 vale (J), 12 kız (Q), 13 papaz (K). id destede tektir. */
+export interface Card {
+  id: number;
+  s: Suit;
+  r: number;
+}
+
+/**
+ * Bir oyuncunun telefonunda görünen eli. Ekranı platform çizer, oyun yalnız bu veriyi yollar ve el
+ * yalnız sahibinin telefonuna gider. El varken telefonda kumandanın yerini alır; null olunca kumanda döner.
+ */
+export interface HandView {
+  cards: Card[];
+  /** Sıra bu oyuncuda mı; değilse kartlar sönük durur ve atılamaz. */
+  turn: boolean;
+  /** Kısa durum yazısı ("Sıra sende", "Mert oynuyor"). */
+  hint: string;
+  /** Oynanırsa yeri toplayan kartlar (vurgulanır). */
+  glow?: number[];
+  /** Hamle süresi: kalan ve toplam (ms). Telefon kendi sayar; süre bitince kararı oyun verir. */
+  left?: number;
+  total?: number;
+}
+
 /** Host → kumanda */
 export type HostMsg =
   | {
@@ -192,6 +221,8 @@ export type HostMsg =
       starting?: boolean;
     }
   | { t: 'notice'; text: string }
+  /** Yalnız sahibine gider. null: el ekranı kapanır. */
+  | { t: 'hand'; hand: HandView | null }
   | { t: 'pi'; ts: number }
   /** Test modu: bu kumandanın ana ekranda ölçülen gecikmesi. */
   | { t: 'rtt'; ms: number; link: LinkKind }
@@ -212,6 +243,8 @@ export type CtrlMsg =
    * Değişince ve oyunda düzenli gönderilir.
    */
   | { t: 'pad'; s: number; n: number[]; e: number; d?: number }
+  /** Elden kart atıldı (güvenilir kanal). Geçerli mi kararını oyun verir. */
+  | { t: 'play'; card: number }
   /** Sistem tuşu (yalnız yönetici, oyunda): menüyü aç (duraklat), devam, menüye dön. */
   | { t: 'sys'; a: 'open' | 'resume' | 'exit' }
   | { t: 'po'; ts: number }
@@ -262,12 +295,16 @@ export type BridgeToScreenGame =
   | { pp: 'players'; players: GamePlayer[] }
   /** Bir oyuncunun pad paketi (CtrlMsg 'pad' ile aynı alanlar). */
   | { pp: 'pad'; pid: string; s: number; n: number[]; e: number; d: number }
+  /** Oyuncu telefonundaki elden kart attı. */
+  | { pp: 'play'; pid: string; card: number }
   /** Yönetici sistem menüsünü açtı/kapattı. */
   | { pp: 'pause'; on: boolean };
 
 export type BridgeFromScreenGame =
   | { pp: 'ready' }
   | { pp: 'setpad'; layout: PadLayout }
+  /** Bir oyuncunun telefonundaki el (null: kapat). */
+  | { pp: 'hand'; to: string; hand: HandView | null }
   | { pp: 'buzz'; to: string; p: number | number[] }
   | { pp: 'end'; results?: unknown }
   /** Oyun çerçevesinde kullanıcı etkileşimi oldu (platform da sesini açar, göstergeyi kaldırır). */

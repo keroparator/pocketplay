@@ -269,7 +269,7 @@ export async function runWater(browser, base) {
   await admin.page.locator('.gp .dpad').waitFor({ timeout: 10_000 });
   await sleep(300);
   const titles = await host.evaluate(() => document.querySelector('.shelf').textContent);
-  check(['Roket Ralli', 'Su Savaşı', 'Halı Saha', 'Pişti'].every((t) => titles.includes(t)) && !/Bomba|Düello|Çiz|Sumo/.test(titles), 'raf: Roket Ralli, Su Savaşı, Halı Saha, Pişti', titles);
+  check(['Roket Ralli', 'Su Savaşı', 'Kahvehane', 'Halı Saha'].every((t) => titles.includes(t)) && !/Bomba|Düello|Çiz|Sumo/.test(titles), 'raf: Roket Ralli, Su Savaşı, Kahvehane, Halı Saha', titles);
   const g = await padGeometry(admin.page);
   const open = async () => {
     const sel = () => host.evaluate(() => [...document.querySelectorAll('.shelf .tile')].findIndex((t) => t.classList.contains('sel')));

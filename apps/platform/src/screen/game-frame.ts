@@ -5,6 +5,7 @@ import {
   type BridgeFromScreenGame,
   type BridgeToScreenGame,
   type GamePlayer,
+  type HandView,
   type PadLayout,
   type Settings,
 } from '@pocketplay/protocol';
@@ -15,6 +16,8 @@ export interface GameFrameHandlers {
   /** Oyun kumanda düzenini seçti (bilinmeyen değer buraya gelmez). */
   setPad(layout: PadLayout): void;
   buzz(to: string, p: number | number[]): void;
+  /** Oyun bir oyuncunun elini verdi (null: kapat). Yalnız o oyuncuya gidebilir. */
+  hand(to: string, hand: HandView | null): void;
   end(results: unknown): void;
   /** Ana ekranda kullanıcı etkileşimi oldu mu (ses başlatılabilir mi). */
   audio(): boolean;
@@ -31,6 +34,7 @@ export class GameFrame {
     if (m.pp === 'ready') this.post({ pp: 'init', players: this.h.players(), settings: this.h.settings(), audio: this.h.audio() });
     else if (m.pp === 'setpad' && PAD_LAYOUTS.includes(m.layout)) this.h.setPad(m.layout);
     else if (m.pp === 'buzz' && typeof m.to === 'string') this.h.buzz(m.to, m.p);
+    else if (m.pp === 'hand' && typeof m.to === 'string' && (m.hand === null || Array.isArray(m.hand?.cards))) this.h.hand(m.to, m.hand);
     else if (m.pp === 'end') this.h.end(m.results);
     else if (m.pp === 'gesture') this.h.gesture();
   };
@@ -52,6 +56,9 @@ export class GameFrame {
   }
   pad(pid: string, s: number, n: number[], e: number, d: number) {
     this.post({ pp: 'pad', pid, s, n, e, d });
+  }
+  play(pid: string, card: number) {
+    this.post({ pp: 'play', pid, card });
   }
   pause(on: boolean) {
     this.post({ pp: 'pause', on });

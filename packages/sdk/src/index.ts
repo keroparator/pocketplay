@@ -12,7 +12,10 @@ import {
   stickFromCode,
   type BridgeFromScreenGame,
   type BridgeToScreenGame,
+  type Card,
   type GamePlayer,
+  type HandView,
+  type Suit,
   type PadKey,
   type PadLayout,
   type PadState,
@@ -22,7 +25,7 @@ import {
 } from '@pocketplay/protocol';
 import { onFirstGesture } from './audio';
 
-export type { GamePlayer, GraphicsQuality, PadKey, PadLayout, PadState, Settings, Stick };
+export type { Card, GamePlayer, GraphicsQuality, HandView, PadKey, PadLayout, PadState, Settings, Stick, Suit };
 export { DEFAULT_SETTINGS, PAD_KEYS, PAD_NONE };
 
 /** Bu kadar süre paket gelmeyen pad bırakılmış sayılır (telefon koptu, sekme arka planda). */
@@ -60,6 +63,13 @@ export interface ScreenGame {
   setPad(layout: PadLayout): void;
   /** Telefonu titret (navigator.vibrate biçimi). Platform titreşim ayarına uyar. */
   vibrate(pid: string | '*', p: number | number[]): void;
+  /**
+   * Bir oyuncunun telefonundaki eli (kart oyunları); null kapatır ve kumanda döner. El yalnız o
+   * oyuncuya gider, yeniden bağlanana platform son eli kendisi yollar. Her değişiklikte tamamı verilir.
+   */
+  setHand(pid: string, hand: HandView | null): void;
+  /** Oyuncu elinden kart attı. Sıra ve geçerlilik kontrolü oyunda; sonucu yeni setHand ile bildirilir. */
+  onPlay(fn: (pid: string, card: number) => void): void;
   /** Yönetici sistem tuşuyla oyunu duraklattı / devam ettirdi. */
   onPause(fn: (paused: boolean) => void): void;
   /**
@@ -125,6 +135,7 @@ export function connectScreen(): ScreenGame {
   const playersFns: ((p: GamePlayer[]) => void)[] = [];
   const padFns: ((pid: string, s: Readonly<PadState>, pressed: readonly PadKey[]) => void)[] = [];
   const pauseFns: ((on: boolean) => void)[] = [];
+  const playFns: ((pid: string, card: number) => void)[] = [];
   const settingsFns: ((s: Readonly<Settings>, prev: Readonly<Settings>) => void)[] = [];
   // Platform iframe'i ayar parametreleriyle açar; doğrudan açılışta elle verilir.
   let settings: Readonly<Settings> = Object.freeze(settingsFromQuery(new URLSearchParams(location.search), DEFAULT_SETTINGS));
@@ -207,6 +218,7 @@ export function connectScreen(): ScreenGame {
       playersFns.forEach((f) => f(m.players));
     } else if (m.pp === 'pad') feed(m.pid, m.s | 0, Array.isArray(m.n) ? m.n : null, m.e | 0, m.d | 0);
     else if (m.pp === 'pause') pauseFns.forEach((f) => f(!!m.on));
+    else if (m.pp === 'play') playFns.forEach((f) => f(m.pid, m.card));
     else if (m.pp === 'audio') unlockAudio();
   });
 
@@ -244,6 +256,8 @@ export function connectScreen(): ScreenGame {
       }
       post({ pp: 'buzz', to: pid, p });
     },
+    setHand: (pid, hand) => post({ pp: 'hand', to: pid, hand }),
+    onPlay: (f) => playFns.push(f),
     onPause: (f) => pauseFns.push(f),
     settings: () => settings,
     onSettings: (f) => settingsFns.push(f),

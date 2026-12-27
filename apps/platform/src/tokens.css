@@ -84,3 +84,11 @@
   --glow-ok: 0 0 0 4px var(--ok), 0 0 40px rgb(61 220 132 / 0.55); /* "hazır" anı, tek parlama */
   --scrim: rgb(0 0 0 / 0.55); /* panel arkası ve oyun üstü küçük tuş zemini (blur yok) */
 }
+
+/* Kart eli (kahvehane): ahşap masa, düz renk */
+:root {
+  --wood: #6b4429; /* masa zemini */
+  --wood-seam: #573520; /* tahta araları */
+  --card-glow: #ffc23d; /* yeri toplayan kartın altın çerçevesi */
+  --card-shadow: 0 6px 16px rgb(0 0 0 / 0.4); /* kartı zeminden ayırır */
+}

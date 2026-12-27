@@ -2,6 +2,7 @@
 // ortada sistem tuşu. Oyun yalnız sol tarafı seçer (PadLayout): 8 yönlü D-pad (varsayılan, platform
 // menüsü hep bu), büyük ← / → ya da analog joystick. A ve B her yerde aynı.
 // Dokunma mantığı DOM'a doğrudan yazar (her harekette Preact çizimi yok).
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { PAD_KEYS, STICK_DIRS, stickCode, type LinkKind, type PadKey, type PadLayout, type PlayerInfo } from '@pocketplay/protocol';
 import { buzz, type RoomState } from './session';
@@ -393,6 +394,8 @@ export interface PadScreenProps {
   onPlayers?: () => void;
   /** Verilirse kendi adı/rengi dokunulabilir (menüde renk değiştirme). */
   onMe?: () => void;
+  /** Verilirse kumandanın yerine çizilir (kart eli); üst şerit ve paneller aynı kalır. */
+  body?: ComponentChildren;
 }
 
 function MeLabel({ me }: { me: PlayerInfo }) {
@@ -456,7 +459,7 @@ export function PadScreen(p: PadScreenProps) {
           <LinkBadge k={p.link} />
         </span>
       </header>
-      <Gamepad look={p.look} active={!p.paused && !portrait} onChange={p.onPad} />
+      {p.body ?? <Gamepad look={p.look} active={!p.paused && !portrait} onChange={p.onPad} />}
       {p.guestMenu && !p.paused && !portrait && (
         <div class="guest-wrap" aria-live="polite">
           <section class="guest-card" style={{ '--cap': p.guestMenu.game?.accent ?? 'var(--accent)' }}>

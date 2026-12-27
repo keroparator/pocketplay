@@ -15,6 +15,7 @@ import {
   type DeviceInfo,
   type GameEntry,
   type GamePlayer,
+  type HandView,
   type HostMsg,
   type NavKey,
   type PadLayout,
@@ -155,6 +156,47 @@ let versionCheck: (() => void) | undefined;
 const leaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Oyunun seçtiği kumanda düzeni (herkese aynı). Menüye dönünce silinir. */
 let padLayout: PadLayout | undefined;
+
+// ------------------------------------------------------------------ eller (kart oyunları)
+// GÜVENLİK: el yalnız sahibine gider; yayınlanan duruma (stateFor) asla girmez.
+
+/** Oyuncunun son eli; `at`: hamle süresinin (left) ölçüldüğü an. */
+const hands = new Map<string, { view: HandView; at: number }>();
+
+/** Kalan süre geçen zamandan düşülmüş el. Duraklatmada süre işlemez. */
+function handNow(pid: string): HandView | null {
+  const h = hands.get(pid);
+  if (!h) return null;
+  const { view, at } = h;
+  if (view.left === undefined || host.paused) return view;
+  return { ...view, left: Math.max(0, view.left - (performance.now() - at)) };
+}
+
+function sendHand(pid: string) {
+  if (host.players.get(pid)?.connected) net.send(pid, { t: 'hand', hand: handNow(pid) });
+}
+
+function setHand(pid: string, view: HandView | null) {
+  if (!host.players.has(pid)) return;
+  if (view) hands.set(pid, { view, at: performance.now() });
+  else hands.delete(pid);
+  sendHand(pid);
+}
+
+/** Duraklatma/devam: o ana kadarki süre düşülür, sayaç yeniden başlar. */
+function freezeHands(on: boolean) {
+  for (const h of hands.values()) {
+    const now = performance.now();
+    if (on && h.view.left !== undefined) h.view = { ...h.view, left: Math.max(0, h.view.left - (now - h.at)) };
+    h.at = now;
+  }
+}
+
+function clearHands() {
+  const had = [...hands.keys()];
+  hands.clear();
+  had.forEach(sendHand);
+}
 
 export const ordered = () => [...host.players.values()].sort((a, b) => a.joinedAt - b.joinedAt);
 export const connected = () => ordered().filter((p) => p.connected);
@@ -365,6 +407,8 @@ function onJoin(pid: string, rawName: string, pref?: string) {
     toast(ghost ? `${name} geri döndü` : `${name} katıldı`);
   }
   rosterChanged();
+  // Geri dönen telefon eski eli göstermesin: güncel el (yoksa null) yeniden gider.
+  if (host.phase === 'game') sendHand(pid);
 }
 
 function onLeave(pid: string) {
@@ -392,6 +436,7 @@ function dropPlayer(pid: string) {
   leaveTimers.delete(pid);
   host.players.delete(pid);
   live.delete(pid);
+  hands.delete(pid);
 }
 
 function rosterChanged() {
@@ -444,6 +489,9 @@ function onCtrl(pid: string, m: CtrlMsg) {
     case 'pad':
       // Duraklatmada oyuna girdi gitmez (telefon da bırakılmış pad gönderir).
       if (host.phase === 'game' && !host.paused && Array.isArray(m.n)) host.frame?.pad(pid, m.s | 0, m.n, m.e | 0, (m.d ?? 0) | 0);
+      break;
+    case 'play':
+      if (host.phase === 'game' && !host.paused && Number.isInteger(m.card)) host.frame?.play(pid, m.card);
       break;
     case 'sys':
       if (p.admin && host.phase === 'game') {
@@ -633,6 +681,7 @@ function launch(g: GameEntry) {
       if (to === '*') for (const q of connected()) net.send(q.id, m);
       else net.send(to, m);
     },
+    hand: setHand,
     end: backToMenu,
     audio: () => host.audioUnlocked,
     gesture: audioGesture,
@@ -642,6 +691,7 @@ function launch(g: GameEntry) {
 
 function setPaused(on: boolean) {
   if (host.paused === on) return;
+  freezeHands(on);
   host.paused = on;
   host.frame?.pause(on);
   changed();
@@ -650,6 +700,7 @@ function setPaused(on: boolean) {
 function backToMenu() {
   host.frame?.destroy();
   host.frame = null;
+  clearHands();
   current = null;
   host.paused = false;
   padLayout = undefined;

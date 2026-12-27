@@ -1,6 +1,7 @@
 // Telefon (kumanda): PIN ya da QR ile odaya katılır, hazır verir; menüde ve oyunda ortak
 // kumandayı gösterir (yönetici menüyü onunla gezer), test modunu çalıştırır.
 // Önizleme (ağsız): play.html?demo=race | stick | menu  (ek: &admin=0, &paused=1, &dpad=dpad|lr; race varsayılanı lr)
+// Kart eli: play.html?demo=hand  (ek: &n=4, &turn=0, &paused=1, &reject=1 atılan kart geri döner)
 import './pad.css';
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -11,6 +12,7 @@ import { Banner, ColorSheet, Lobby, PlayersSheet, Toast, TopBar } from './pad/ro
 import { TestPad } from './pad/test';
 import { PadScreen, type PadLook } from './pad/gamepad';
 import { MenuNav, PadWire } from './pad/pad-link';
+import { HandDemo, HandScreen } from './pad/hand';
 
 function App() {
   const s = useSession();
@@ -178,6 +180,8 @@ function LivePad({
       onSys={(a) => send({ t: 'sys', a })}
       onPlayers={onPlayers}
       onMe={onMe}
+      // El ekranı açılınca Gamepad sökülür ve basılı tuşları bırakır (takılı basış kalmaz).
+      body={game && s.hand ? <HandScreen hand={s.hand} paused={!!room.paused} onPlay={(card) => send({ t: 'play', card })} /> : undefined}
     />
   );
 }
@@ -224,4 +228,5 @@ function PadDemo({ q }: { q: URLSearchParams }) {
 }
 
 const params = new URLSearchParams(location.search);
-render(params.has('demo') ? <PadDemo q={params} /> : <App />, document.getElementById('app')!);
+const demo = params.get('demo') === 'hand' ? <HandDemo q={params} /> : <PadDemo q={params} />;
+render(params.has('demo') ? demo : <App />, document.getElementById('app')!);

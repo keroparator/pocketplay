@@ -1,7 +1,7 @@
 // Kumanda oturumu: katılma akışı + ControllerNet. Bileşenlerden bağımsız küçük bir mağaza.
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { ControllerNet, checkRoom, type ControllerStatus } from '@pocketplay/net';
-import { CODE_RE, NAME_MAX, PLAYER_COLORS, type CtrlMsg, type HostMsg, type LinkKind, type Phase } from '@pocketplay/protocol';
+import { CODE_RE, NAME_MAX, PLAYER_COLORS, type CtrlMsg, type HandView, type HostMsg, type LinkKind, type Phase } from '@pocketplay/protocol';
 import { watchVersion } from '../version';
 
 export type RoomState = Extract<HostMsg, { t: 'state' }>;
@@ -22,6 +22,8 @@ export interface Snap {
   room: RoomState | null;
   notice: { id: number; text: string } | null;
   rtt: { ms: number; link: LinkKind } | null;
+  /** Kart oyununda bu telefondaki el; varken kumandanın yerini alır. */
+  hand: HandView | null;
 }
 
 const MSG_NO_ROOM = 'Oda bulunamadı';
@@ -148,6 +150,7 @@ let snap: Snap = {
   room: null,
   notice: null,
   rtt: null,
+  hand: null,
 };
 
 const subs = new Set<() => void>();
@@ -215,6 +218,7 @@ function stopNet() {
   net?.close();
   net = null;
   prevPhase = null;
+  if (snap.hand) set({ hand: null });
 }
 
 function onRoomState(m: RoomState) {
@@ -226,6 +230,7 @@ function onRoomState(m: RoomState) {
       rememberColor(me.color);
     } else if (!savedColor()) rememberColor(me.color);
   }
+  if (m.phase !== 'game' && snap.hand) set({ hand: null });
   if (m.phase !== prevPhase) {
     if (m.phase === 'test') {
       send({
@@ -255,7 +260,7 @@ function startNet(name: string) {
   local.set('pp.name', name);
   session.set('pp.room', code);
   requestWakeLock();
-  set({ stage: 'live', name, nameError: '', checking: false, status: 'connecting', link: 'connecting', room: null, rtt: null });
+  set({ stage: 'live', name, nameError: '', checking: false, status: 'connecting', link: 'connecting', room: null, rtt: null, hand: null });
   wantColor = null;
   net = new ControllerNet(code, snap.pid, name, {
     msg(m) {
@@ -264,6 +269,7 @@ function startNet(name: string) {
       else if (m.t === 'notice') showNotice(m.text);
       else if (m.t === 'rtt') set({ rtt: { ms: m.ms, link: m.link } });
       else if (m.t === 'buzz') buzz(m.p);
+      else if (m.t === 'hand') set({ hand: m.hand });
     },
     link(k) {
       if (gen === netGen) set({ link: k });

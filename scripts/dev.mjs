@@ -9,6 +9,7 @@ const procs = [
   ['signal', 'npx', ['wrangler', 'dev', '--port', '8787', '--ip', '0.0.0.0'], 'services/signal'],
   ['racer', 'npx', ['vite', 'build', '--watch', '--logLevel', 'warn'], 'games/racer'],
   ['water', 'npx', ['vite', 'build', '--watch', '--logLevel', 'warn'], 'games/water'],
+  ['kahvehane', 'npx', ['vite', 'build', '--watch', '--logLevel', 'warn'], 'games/kahvehane'],
   ['web', 'npx', ['vite'], 'apps/platform'],
 ];
 

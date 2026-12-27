@@ -1,10 +1,10 @@
 // Yarış içi duyurular, çizgi roman tarzı: üst ortada eğik kalın yazı (isim araç renginde, olay beyaz),
-// solda patlama içinde olay simgesi. Çarparak girer, küçülerek çıkar. Büyük duyuru tek; bağlantı ve
-// geri getirme haberleri altında küçük satır. Sıra mantığı notice-queue.ts'te.
+// solda patlama içinde olay simgesi. Çarparak girer, küçülerek çıkar. Büyük duyuru tek; bağlantı
+// haberleri altında küçük satır. Az tutulur: her olay değil, yalnız güldüren ve gereken (27 Aralık 2026). Sıra mantığı notice-queue.ts'te.
 import './notice.css';
 import { NoticeQueue, type Slot } from './notice-queue';
 
-export type NoticeKind = 'lastLap' | 'win' | 'rocket' | 'spring' | 'fall' | 'finish' | 'off' | 'back' | 'regroup';
+export type NoticeKind = 'lastLap' | 'win' | 'rocket' | 'fall' | 'off' | 'back';
 
 export interface Notice {
   kind: NoticeKind;
@@ -15,23 +15,19 @@ export interface Notice {
 }
 
 /** Büyük duyuruların önceliği; listede olmayan tür küçük satır. */
-const PRIO: Partial<Record<NoticeKind, number>> = { lastLap: 2, win: 2, rocket: 1, spring: 0, fall: 0, finish: 0 };
+const PRIO: Partial<Record<NoticeKind, number>> = { lastLap: 2, win: 2, rocket: 1, fall: 0 };
 
 const line = (body: string) =>
   `<g fill="none" stroke="#17171a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${body}</g>`;
 const ICON: Record<NoticeKind, string> = {
   rocket:
     '<path fill="#ff5a36" d="M14 3c3.5 0 6 1 7 2-.2 3.6-1.8 6.6-4.6 8.8L15 18l-3-1-4-4-1-3 4.2-1.4C12.5 6 13 4 14 3z"/><circle cx="15.5" cy="8.5" r="1.8" fill="#f4f4f5"/><path fill="#ffb020" d="M7 14l3 3-4.5 3.5L3 21l.5-2.5z"/>',
-  spring:
-    '<path fill="none" stroke="#17171a" stroke-width="3" stroke-linejoin="round" d="M7 18l10-3-10-3 10-3"/><rect x="3" y="2" width="18" height="6" rx="1.5" fill="#ff5a36"/><rect x="3" y="17" width="18" height="5" rx="1.5" fill="#ffc933"/>',
   fall: '<path fill="#ff5a36" d="M9 2h6v9h5l-8 10L4 11h5z"/>',
   lastLap:
     '<path fill="#8a8a94" d="M4 2h2.4v20H4z"/><path fill="#f4f4f5" d="M6 3h15v11H6z"/><path fill="#17171a" d="M6 3h3.75v3.67H6zM13.5 3h3.75v3.67H13.5zM9.75 6.67h3.75v3.66H9.75zM17.25 6.67H21v3.66h-3.75zM6 10.33h3.75V14H6zM13.5 10.33h3.75V14H13.5z"/>',
-  finish: '<path fill="#8a8a94" d="M4 2h2.4v20H4z"/><path fill="#3ddc84" stroke="#17171a" stroke-width="1" stroke-linejoin="round" d="M6 3h15l-3.5 5.5L21 14H6z"/>',
   win: '<path fill="none" stroke="#ffb020" stroke-width="2.4" d="M7 5H3.5c0 4 1.5 5.5 4 5.5M17 5h3.5c0 4-1.5 5.5-4 5.5"/><path fill="#ffc933" d="M6.5 2h11v7a5.5 5.5 0 0 1-11 0z"/><path fill="#ffb020" d="M10.5 14h3v4h-3zM7 18h10v4H7z"/>',
   off: line('<path d="M4 9a12 12 0 0 1 16 0M8 13a6 6 0 0 1 8 0M12 18h.01M4 3l16 18"/>'),
   back: line('<path d="M4 9a12 12 0 0 1 16 0M8 13a6 6 0 0 1 8 0M12 18h.01"/>'),
-  regroup: line('<path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5"/>'),
 };
 
 /** Patlama şekli (100×100 kutuda 14 uçlu). */

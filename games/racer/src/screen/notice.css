@@ -1,10 +1,10 @@
-/* Duyurular (notice.ts): çizgi roman tarzı. Ölçüler em: küçük satır aynı kalıbın ~%45'i.
+/* Duyurular (notice.ts): çizgi roman tarzı. Ölçüler em: büyük 0.8rem, küçük satır 0.45rem.
    Yalnız transform ve opacity oynar (TV'ler zayıf; filter yok). */
 .notices { position: absolute; left: 0; right: 0; top: 1rem; display: flex; flex-direction: column; align-items: center; }
 /* Büyük duyurunun yeri boşken de durur: küçük satırlar zıplamasın. */
-.nbig { height: 11.5rem; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.nbig { height: 9.2rem; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .nsmall { display: flex; flex-direction: column; align-items: center; font-size: 0.45rem; }
-.nbig .nfit { font-size: 1rem; }
+.nbig .nfit { font-size: 0.8rem; }
 /* Konturun ve eğikliğin taşma payı ölçüye dahil. */
 .nfit { width: max-content; padding: 0 1em; flex: none; }
 .nsmall .nfit { height: 10em; display: flex; align-items: center; }

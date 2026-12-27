@@ -501,7 +501,6 @@ function onSpringHit(t: Car, sp: Spring) {
   springLaunch(t);
   particles.burst(at, 0xffc933, 16, 8, 0.9, 0.6, 1.2);
   if (t.finished == null) camera.shake(0.25);
-  hud.notice({ kind: 'spring', name: t.name, color: t.color, text: 'zıpladı!' });
   events.emit('spring', { id: t.id, action: 'hit' });
   send(t, { hit: 1 });
 }
@@ -586,10 +585,8 @@ function step(dt: number) {
       firstFinish ??= raceTime;
       rank();
       send(c, { fin: c.place });
-      // İlk bitiren için yalnız KAZANDI.
-      hud.notice(finishCount === 1
-        ? { kind: 'win', name: c.name, color: c.color, text: 'kazandı!' }
-        : { kind: 'finish', name: c.name, color: c.color, text: `bitirdi · ${c.place}.` });
+      // Yalnız kazanan duyurulur; diğerlerinin süresi sıralamada yazar.
+      if (finishCount === 1) hud.notice({ kind: 'win', name: c.name, color: c.color, text: 'kazandı!' });
       events.emit('finish', { id: c.id, name: c.name, place: c.place, time: raceTime, bot: c.bot });
       particles.burst(c.pos.clone().setY(c.pos.y + 2), 0xffc933, 30, 12, 1, 1, 1.2);
       continue;
@@ -649,7 +646,6 @@ function catchUpCheck(dt: number) {
     c.respawnV = RESPAWN_V;
     c.catchCd = CATCHUP_COOLDOWN;
     stats.catchups++;
-    hud.notice({ kind: 'regroup', name: c.name, color: c.color, text: 'gruba geri getirildi' });
   }
 }
 

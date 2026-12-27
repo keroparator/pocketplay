@@ -1,7 +1,7 @@
 // Roket Ralli — ana ekrandaki oyun menüsü (mod/pist seçimi, kupa ara tablosu ve sonuç). Yönetici
 // ortak kumandayla gezer. Üstte pist kartları (yalnız tek yarışta; kupada pistler rastgele), altta
 // yatay şerit: Mod (Tek yarış / Kupa), Botlar (platformda), BAŞLA.
-// Kartlarda: ←→ pist, ↓ BAŞLA, A başlat. Şeritte: ←→ gez (uçta durur), A değiştir/başlat, ↑ kartlar.
+// Kartlarda: ←→ pist, ↓ şeridin başı (Mod), A başlat. Şeritte: ←→ gez (uçta durur), A değiştir/başlat, ↑ kartlar.
 import type { PadKey } from '@pocketplay/sdk';
 
 export type MenuRow = 'mode' | 'track' | 'bots' | 'start';
@@ -61,7 +61,7 @@ export function createMenu(ctx: MenuCtx) {
         const row = current();
         if (row === 'track') {
           if (k === 'left' || k === 'right') ctx.track(k === 'left' ? -1 : 1);
-          else if (k === 'down') move('start');
+          else if (k === 'down') move(bar()[0]);
           else if (k === 'a') return ctx.start();
         } else if (k === 'left' || k === 'right') {
           const list = bar();

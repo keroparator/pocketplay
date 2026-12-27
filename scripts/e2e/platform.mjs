@@ -106,10 +106,14 @@ export async function runPlatform(browser, base, { phones: count = 3 } = {}) {
   check(await waitFor(() => racer(() => window.__racer.sel === 1), 'pist 2').catch(() => false), 'sağ → sonraki pist');
   await press(admin, g, 'left');
   check(await waitFor(() => racer(() => window.__racer.sel === 0), 'pist 1').catch(() => false), 'sol → önceki pist');
-  // Alt şerit yatay: ↓ BAŞLA'ya iner, ←→ Mod / Botlar / BAŞLA (uçta durur), A değiştirir, ↑ kartlar.
+  // Alt şerit yatay: ↓ en baştaki Mod'a iner, ←→ Mod / Botlar / BAŞLA (uçta durur), A değiştirir, ↑ kartlar.
   const onRow = (name) => waitFor(() => racer((n) => window.__racer.menuRow === n, name), name).catch(() => false);
   await press(admin, g, 'down');
-  check(await onRow('start'), 'aşağı → BAŞLA');
+  check(await onRow('mode'), 'aşağı → Mod (şeridin başı)');
+  await press(admin, g, 'right');
+  check(await onRow('bots'), 'sağ → Botlar');
+  await press(admin, g, 'right');
+  check(await onRow('start'), 'sağ → BAŞLA');
   await press(admin, g, 'right');
   await sleep(200);
   check(await racer(() => window.__racer.menuRow === 'start'), 'sağ uçta (BAŞLA) durur');
@@ -135,7 +139,11 @@ export async function runPlatform(browser, base, { phones: count = 3 } = {}) {
   await press(admin, g, 'up');
   check(await onRow('track'), 'yukarı → pist kartları');
   await press(admin, g, 'down');
-  check(await onRow('start'), 'aşağı → BAŞLA');
+  check(await onRow('mode'), 'aşağı → yine Mod');
+  await press(admin, g, 'right');
+  await onRow('bots');
+  await press(admin, g, 'right');
+  check(await onRow('start'), 'sağ, sağ → BAŞLA');
   await shot(host, 'platform-4-racer-select');
   await press(p2, g2, 'a');
   await sleep(200);

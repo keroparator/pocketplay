@@ -133,7 +133,9 @@ export async function runKeyboard(browser, base) {
   // Üstte pist kartları, altta yatay şerit: Mod, BAŞLA (doğrudan açılışta bot kutusu yok).
   check((await r(() => window.__racer.menuRow)) === 'track' && (await r(() => window.__racer.mode)) === 'single', 'menü pistte, mod Tek yarış');
   await page.keyboard.press('ArrowDown');
-  check(await row('start', 'BAŞLA'), '↓ → şeritte BAŞLA');
+  check(await row('mode', 'mod kutusu'), '↓ → şeridin başı (Mod)');
+  await page.keyboard.press('ArrowRight');
+  check(await row('start', 'BAŞLA'), '→ → BAŞLA');
   await page.keyboard.press('ArrowRight');
   await sleep(150);
   check((await r(() => window.__racer.menuRow)) === 'start', '→ uçta (BAŞLA) durur');
@@ -167,7 +169,9 @@ export async function runKeyboard(browser, base) {
   await page.keyboard.press('ArrowRight');
   check(await waitFor(() => r(() => window.__racer.sel === 1), 'sağ ok').catch(() => false), '→ sonraki pist');
   await page.keyboard.press('ArrowDown');
-  check(await row('start', 'BAŞLA'), '↓ → BAŞLA');
+  check(await row('mode', 'mod kutusu'), '↓ → yine Mod');
+  await page.keyboard.press('ArrowRight');
+  check(await row('start', 'BAŞLA'), '→ → BAŞLA (başlatmadan önce)');
   await page.keyboard.press('Enter');
   await waitFor(() => r(() => window.__racer.phase !== 'select'), 'başla');
   check(true, 'Enter → yarış başladı');

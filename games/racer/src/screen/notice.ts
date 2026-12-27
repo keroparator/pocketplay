@@ -55,12 +55,7 @@ export class Notices {
   /** room: ortada duyuruya kalan genişlik (px); sıralama ve tur kutusu arası. */
   constructor(private room: () => number) {
     this.el.append(this.bigBox, this.smallBox);
-    addEventListener('resize', () => this.refit());
-  }
-
-  /** Yan panellerin eni değişti. */
-  refit() {
-    this.shown.forEach((e) => this.fit(e));
+    addEventListener('resize', () => this.shown.forEach((e) => this.fit(e)));
   }
 
   push(n: Notice) {

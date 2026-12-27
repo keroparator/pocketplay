@@ -46,7 +46,7 @@ export class CupTable {
         const d = r.prevRank ? r.prevRank - r.rank : 0;
         const chg = d > 0 ? `<span class="chg up">▲${d}</span>` : d < 0 ? `<span class="chg down">▼${-d}</span>` : '<span class="chg"></span>';
         const gain = r.gained ? `+${r.gained}` : '–';
-        return `<div class="cr${r.rank === 1 ? ' lead' : ''}${d > 0 ? ' rise' : ''}" style="--i:${from};--to:${r.rank - 1}"><span class="dot" style="background:${r.color}"></span><span class="nm" data-fit>${esc(r.name)}</span>${chg}<span class="gain${r.gained ? '' : ' none'}">${gain}</span><span class="tot">${r.pts}</span></div>`;
+        return `<div class="cr${r.rank === 1 ? ' lead' : ''}${d > 0 ? ' rise' : ''}" style="--i:${from};--to:${r.rank - 1}"><span class="dot" style="background:${r.color}"></span><span class="nm">${esc(r.name)}</span>${chg}<span class="gain${r.gained ? '' : ' none'}">${gain}</span><span class="tot">${r.pts}</span></div>`;
       })
       .join('');
     this.el.innerHTML = `<div class="cbox panel"><div class="chead"><div><div class="kick">${esc(opt.kicker)}</div><h2>${esc(opt.title)}</h2></div><div class="ccol">Puan</div></div><div class="clist" style="--n:${n}">${nums}${items}</div></div><div class="cfoot"></div>`;

@@ -102,7 +102,7 @@ export class TeamView {
 
   render(sel: TeamSelect) {
     const chip = (m: Member) =>
-      `<div class="tm${m.ready ? ' ready' : ''}${m.away ? ' away' : ''}" data-id="${esc(m.id)}" style="--p:${m.color}"><i></i><span data-fit>${esc(m.name)}</span><b>${m.ready ? '✓' : ''}</b></div>`;
+      `<div class="tm${m.ready ? ' ready' : ''}${m.away ? ' away' : ''}" data-id="${esc(m.id)}" style="--p:${m.color}"><i></i><span>${esc(m.name)}</span><b>${m.ready ? '✓' : ''}</b></div>`;
     const col = (side: Side | null) => sel.members.filter((m) => m.side === side).map(chip).join('');
     const team = (side: Side) =>
       `<section class="tcol" data-side="${side}" style="--t:${this.teams[side].color}"><h2>${this.teams[side].name}</h2><div class="tlist">${col(side)}${

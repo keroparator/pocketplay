@@ -62,12 +62,9 @@ export class Hud {
   private miniDots = new Map<string, SVGCircleElement>();
   /** Sıralama satırları (araç id'siyle korunur, sıra değişince kayar). */
   private standRows = new Map<string, { el: HTMLElement; key: string }>();
-  /** Panel eninin hesaplandığı isimler (değişince yeniden ölçülür). */
-  private standKey = '';
 
   constructor(private root: HTMLElement) {
     root.append(this.tagsEl, this.notices.el, this.stand, this.lap, this.mini, this.introEl, this.lightsEl, this.countEl, this.selectEl);
-    void document.fonts.ready.then(() => (this.standKey = ''));
   }
 
   setRaceVisible(on: boolean) {
@@ -103,32 +100,13 @@ export class Hud {
   }
 
   // ---------------------------------------------------- yarış
-  /**
-   * Sıralama panelinin eni: en uzun isim birinci satırda (en büyük yazı) sığacak kadar. Çok geniş
-   * isimde sınırda durur, isim küçülür (`data-fit`). Bitiş süresi yazılınca süre kadar genişler.
-   */
-  private sizeStandings(rows: StandRow[]) {
-    const timed = rows.some((r) => r.time != null);
-    const key = JSON.stringify([timed, ...rows.map((r) => r.name).sort()]);
-    if (key === this.standKey) return;
-    this.standKey = key;
-    const ctx = document.createElement('canvas').getContext('2d')!;
-    ctx.font = `800 130px ${getComputedStyle(this.stand).fontFamily}`;
-    const name = Math.max(0, ...rows.map((r) => ctx.measureText(r.name).width / 100));
-    // Sıra kutusu, boşluklar ve sağ pay 4.2rem.
-    const w = Math.min(16.5, Math.max(12.5, name + 4.2)) + (timed ? 4.2 : 0);
-    this.stand.style.setProperty('--w', `${w.toFixed(2)}rem`);
-    this.notices.refit();
-  }
-
   setStandings(rows: StandRow[]) {
-    this.sizeStandings(rows);
     const seen = new Set<string>();
     rows.forEach((r, i) => {
       seen.add(r.id);
       let row = this.standRows.get(r.id);
       if (!row) {
-        row = { el: h('r', '<i></i><span class="nm" data-fit></span><em></em>'), key: '' };
+        row = { el: h('r', '<i></i><span class="nm"></span><em></em>'), key: '' };
         this.standRows.set(r.id, row);
         this.stand.append(row.el);
       }

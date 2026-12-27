@@ -9,7 +9,7 @@ const DROP = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2.5c3.6 
 const FEED_MS = 2200;
 
 const chip = (f: Fighter) =>
-  `<div class="sq${f.slot.bot ? ' bot' : ''}${f.alive ? '' : ' dead'}" style="--t:${TEAMS[f.side].color};--p:${f.slot.color}"><i></i><span data-fit>${esc(f.slot.name)}</span><b>${f.kills}</b></div>`;
+  `<div class="sq${f.slot.bot ? ' bot' : ''}${f.alive ? '' : ' dead'}" style="--t:${TEAMS[f.side].color};--p:${f.slot.color}"><i></i><span>${esc(f.slot.name)}</span><b>${f.kills}</b></div>`;
 const clock = (t: number) => `${Math.floor(Math.ceil(t) / 60)}:${String(Math.ceil(t) % 60).padStart(2, '0')}`;
 
 interface Tag {

@@ -399,7 +399,7 @@ function MeLabel({ me }: { me: PlayerInfo }) {
   return (
     <>
       <Avatar p={me} size="sm" />
-      <span class="me-name" data-fit>{me.name}</span>
+      <span class="me-name">{me.name}</span>
       {me.admin && (
         <span class="crown" title="Yönetici">
           <IconCrown />

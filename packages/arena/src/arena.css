@@ -27,7 +27,7 @@ kbd.go { background: var(--accent); color: var(--accent-ink); }
 .tlist { display: flex; flex-direction: column; gap: 0.8rem; min-height: 19rem; }
 .tm { display: grid; grid-template-columns: 1.6rem 1fr 1.6rem; align-items: center; gap: 0.8rem; height: 4.1rem; box-sizing: border-box; padding: 0 1.1rem; border-radius: 12px; background: var(--raised); border: 3px solid transparent; font-size: 1.75rem; font-weight: 700; }
 .tm i { width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--p); }
-.tm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm span { overflow-wrap: anywhere; line-height: 1.05; }
 .tm b { color: var(--ok); }
 .tm.ready { border-color: var(--ok); }
 .tm.away { opacity: 0.4; }

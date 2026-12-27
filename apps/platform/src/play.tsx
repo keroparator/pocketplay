@@ -4,7 +4,6 @@
 import './pad.css';
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { autoFit } from '@pocketplay/sdk/fit';
 import { MAX_PLAYERS, PAD_KEYS, PLAYER_COLORS, type PlayerInfo } from '@pocketplay/protocol';
 import { goPin, rejoin, send, useSession, type RoomState, type Snap } from './pad/session';
 import { MessageScreen, NameScreen, PinScreen } from './pad/join';
@@ -225,5 +224,4 @@ function PadDemo({ q }: { q: URLSearchParams }) {
 }
 
 const params = new URLSearchParams(location.search);
-autoFit();
 render(params.has('demo') ? <PadDemo q={params} /> : <App />, document.getElementById('app')!);

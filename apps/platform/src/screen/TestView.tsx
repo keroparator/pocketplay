@@ -81,7 +81,7 @@ function Tile({ p }: { p: Player }) {
     <article class={p.connected ? 'ttile' : 'ttile off'} style={{ '--c': p.color }}>
       <header class="ttile-head">
         <Avatar p={p} />
-        <span class="pname" data-fit>{p.name}</span>
+        <span class="pname">{p.name}</span>
         {p.admin && <Crown />}
       </header>
       <div class="tping" data-level={level(ms)}>

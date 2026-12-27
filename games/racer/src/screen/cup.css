@@ -14,7 +14,7 @@
 /* Kayarken yükselen satır üstte geçer (yazılar üst üste binmesin). */
 .cr.rise { z-index: 2; }
 .cr .dot { width: 1.3rem; height: 1.3rem; border-radius: 50%; }
-.cr .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cr .nm { white-space: nowrap; }
 .cr .chg { font-size: 1.2rem; font-weight: 800; text-align: right; opacity: 0; transition: opacity 0.3s 0.6s; }
 .cr .chg.up { color: var(--ok); }
 .cr .chg.down { color: var(--muted); }

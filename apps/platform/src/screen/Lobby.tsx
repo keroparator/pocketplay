@@ -47,7 +47,7 @@ export function Lobby() {
                   <div class="prow-top">
                     <Avatar p={p} />
                     <div class="prow-id">
-                      <span class="pname" data-fit>
+                      <span class="pname">
                         {p.name}
                         {p.admin && <Crown />}
                       </span>

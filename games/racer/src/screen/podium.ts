@@ -138,7 +138,7 @@ export class Podium {
     const row = (e: PodiumEntry) => {
       const val = e.value ?? (e.time == null ? 'bitiremedi' : e.place === 1 || winner == null ? fmtTime(e.time) : `+${(e.time - winner).toFixed(2)}`);
       const dim = e.value == null && e.time == null;
-      return `<div class="pr${e.place <= 3 ? ' top' : ''}"><span class="pl">${e.place}</span><span class="dot" style="background:${e.color}"></span><span class="nm" data-fit>${esc(e.name)}</span><span class="tm${dim ? ' dnf' : ''}">${esc(val)}</span></div>`;
+      return `<div class="pr${e.place <= 3 ? ' top' : ''}"><span class="pl">${e.place}</span><span class="dot" style="background:${e.color}"></span><span class="nm">${esc(e.name)}</span><span class="tm${dim ? ' dnf' : ''}">${esc(val)}</span></div>`;
     };
     this.el.innerHTML = `<h2 class="ptitle">${esc(opt.title)}</h2><div class="ptags"></div><div class="ptable panel" style="--cols:${cols};--rows:${rows}">${entries.map(row).join('')}</div><div class="pfoot"></div>`;
     const tags = this.el.querySelector('.ptags')!;

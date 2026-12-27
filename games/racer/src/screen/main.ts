@@ -5,7 +5,6 @@
 // Sunum anları (sayım, BAŞLA, SON TUR, bitiş, kürsü) events.ts yayıncısından da duyurulur (ses kancası).
 import * as THREE from 'three';
 import { connectScreen, type GamePlayer } from '@pocketplay/sdk';
-import { autoFit } from '@pocketplay/sdk/fit';
 import { PLAYER_COLORS } from '@pocketplay/protocol';
 import type { ItemKind, ScreenMsg } from '../protocol';
 import { Track, type TrackDef } from './track';
@@ -82,7 +81,6 @@ scene.add(particles.points);
 const mechFx = new MechFx(particles);
 scene.add(mechFx.wind);
 const hud = new Hud(document.getElementById('hud')!);
-autoFit();
 const podium = new Podium(document.getElementById('hud')!);
 const cupTable = new CupTable(document.getElementById('hud')!);
 

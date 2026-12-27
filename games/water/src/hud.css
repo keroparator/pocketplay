@@ -4,7 +4,7 @@
 .squad.s1 { justify-content: end; }
 .sq { display: grid; grid-template-columns: 1.1rem 1fr auto; align-items: center; gap: 0.6rem; padding: 0.3rem 0.8rem; border-radius: 10px; background: rgb(28 28 32 / 0.85); border-left: 0.35rem solid var(--t); font-size: 1.35rem; font-weight: 600; }
 .sq i { width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--p); }
-.sq span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sq span { overflow-wrap: anywhere; line-height: 1.05; }
 .sq b { font-weight: 800; font-variant-numeric: tabular-nums; }
 .sq.bot { color: var(--muted); }
 .sq.dead { opacity: 0.45; }

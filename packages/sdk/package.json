@@ -1,1 +1,1 @@
-{ "name": "@pocketplay/sdk", "private": true, "type": "module", "exports": { ".": "./src/index.ts", "./audio": "./src/audio.ts", "./fit": "./src/fit.ts" } }
+{ "name": "@pocketplay/sdk", "private": true, "type": "module", "exports": { ".": "./src/index.ts", "./audio": "./src/audio.ts" } }

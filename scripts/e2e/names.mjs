@@ -1,6 +1,6 @@
 // İsim sınırı: platformun kabul ettiği her isim (14 karakter) bütün ekranlarda tam görünür.
 // 8 telefon en geniş isimlerle girer; platform, Roket Ralli ve Su Savaşı ekranlarında hiçbir isim
-// kırpılmaz ("…"), ekrandan taşmaz, okunmaz boya düşmez. Büyük ekran 720p ve 1080p'de bakılır.
+// kırpılmaz ("…"), ekrandan taşmaz. Büyük ekran 720p ve 1080p'de bakılır.
 import { check, log, padGeometry, press, shot, sleep, waitFor } from './lib.mjs';
 import { join, openRoom } from './drop.mjs';
 
@@ -34,7 +34,8 @@ const audit = ({ names, free, min }) => {
     for (let a = e; a && a !== document.body; a = a.parentElement) {
       if (getComputedStyle(a).overflowX === 'visible') continue;
       const b = a.getBoundingClientRect();
-      if (r.left < b.left - 1 || r.right > b.right + 1) {
+      // Kesirli: 0,03 px taşma bile "…" çıkarıyordu (27 Aralık 2026, 1440 px ekran).
+      if (r.left < b.left - 0.02 || r.right > b.right + 0.02) {
         bad.push(`kesik ${where} ${Math.round(r.width)}/${Math.round(b.width)}px`);
         break;
       }

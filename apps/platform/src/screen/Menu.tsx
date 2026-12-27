@@ -215,7 +215,7 @@ export function Menu() {
               {players.map((p) => (
                 <li key={p.id} class={`prow${p.connected ? '' : ' off'}`} data-player={p.name} style={{ '--c': p.color }}>
                   <Avatar p={p} />
-                  <span class="pname" data-fit>{p.name}</span>
+                  <span class="pname">{p.name}</span>
                   {p.admin && <Crown />}
                   <span class="prow-end">
                     <LinkBadge p={p} />

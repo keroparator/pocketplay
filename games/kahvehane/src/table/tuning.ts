@@ -113,7 +113,7 @@ export const CAMERA = {
   /** Sayım: aynı açı, daha geniş ve sakin. */
   score: { pitch: 47, top: 0.3, bottom: 0.8, side: 0.1 },
   /** Menü: alçak, odanın tamamı; `shift` görüntüyü sağa iter (solda menüye yer). */
-  menu: { yaw: 27, pitch: 25, distance: 67, look: [-0.4, 3.4, -0.4] as const, shift: 0.165 },
+  menu: { yaw: 27, pitch: 25, distance: 73, look: [-0.4, 3.4, -0.4] as const, shift: 0.18 },
   /** Menü ve sayımda yavaş salınım: açı ve tur süresi. */
   drift: { angle: 3, period: 26 },
   /** Çekimden çekime geçiş. */

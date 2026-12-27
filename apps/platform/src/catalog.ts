@@ -32,6 +32,7 @@ export const GAMES: GameEntry[] = [
     available: true,
     players: '1–4 Oyuncu',
     badges: ['Pişti'],
+    cover: '/covers/kahvehane.webp',
     screenUrl: '/games/kahvehane/screen.html',
   },
   {

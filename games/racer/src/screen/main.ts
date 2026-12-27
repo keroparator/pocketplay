@@ -468,7 +468,6 @@ function onRocketHit(t: Car, r: { owner: Car; pos: THREE.Vector3 }) {
     t.shield = 0;
     particles.burst(r.pos, 0x66e0ff, 20, 10, 0.9, 0.6, 1);
     stats.blocks++;
-    hud.notice({ kind: 'shield', name: t.name, color: t.color, text: 'kalkanla korundu!' });
     events.emit('rocket', { id: t.id, action: 'block' });
     return;
   }
@@ -494,7 +493,6 @@ function onSpringHit(t: Car, sp: Spring) {
     particles.burst(at, 0x66e0ff, 20, 10, 0.9, 0.6, 1);
     stats.blocks++;
     mech.springs.block++;
-    hud.notice({ kind: 'shield', name: t.name, color: t.color, text: 'kalkanla korundu!' });
     events.emit('spring', { id: t.id, action: 'block' });
     return;
   }

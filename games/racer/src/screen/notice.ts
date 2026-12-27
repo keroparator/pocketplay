@@ -4,7 +4,7 @@
 import './notice.css';
 import { NoticeQueue, type Slot } from './notice-queue';
 
-export type NoticeKind = 'lastLap' | 'win' | 'rocket' | 'spring' | 'fall' | 'shield' | 'finish' | 'off' | 'back' | 'regroup';
+export type NoticeKind = 'lastLap' | 'win' | 'rocket' | 'spring' | 'fall' | 'finish' | 'off' | 'back' | 'regroup';
 
 export interface Notice {
   kind: NoticeKind;
@@ -15,14 +15,13 @@ export interface Notice {
 }
 
 /** Büyük duyuruların önceliği; listede olmayan tür küçük satır. */
-const PRIO: Partial<Record<NoticeKind, number>> = { lastLap: 2, win: 2, rocket: 1, spring: 0, fall: 0, shield: 0, finish: 0 };
+const PRIO: Partial<Record<NoticeKind, number>> = { lastLap: 2, win: 2, rocket: 1, spring: 0, fall: 0, finish: 0 };
 
 const line = (body: string) =>
   `<g fill="none" stroke="#17171a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${body}</g>`;
 const ICON: Record<NoticeKind, string> = {
   rocket:
     '<path fill="#ff5a36" d="M14 3c3.5 0 6 1 7 2-.2 3.6-1.8 6.6-4.6 8.8L15 18l-3-1-4-4-1-3 4.2-1.4C12.5 6 13 4 14 3z"/><circle cx="15.5" cy="8.5" r="1.8" fill="#f4f4f5"/><path fill="#ffb020" d="M7 14l3 3-4.5 3.5L3 21l.5-2.5z"/>',
-  shield: '<path fill="#4cc3ff" d="M12 2l8 3v6c0 5-3.5 9-8 11-4.5-2-8-6-8-11V5z"/><path fill="#c9f1ff" d="M12 5l5 2v4c0 3.4-2.2 6.2-5 7.6z"/>',
   spring:
     '<path fill="none" stroke="#17171a" stroke-width="3" stroke-linejoin="round" d="M7 18l10-3-10-3 10-3"/><rect x="3" y="2" width="18" height="6" rx="1.5" fill="#ff5a36"/><rect x="3" y="17" width="18" height="5" rx="1.5" fill="#ffc933"/>',
   fall: '<path fill="#ff5a36" d="M9 2h6v9h5l-8 10L4 11h5z"/>',

@@ -28,7 +28,7 @@ export function TopBar({ me, link, onPlayers }: { me: PlayerInfo; link: LinkKind
     <header class="topbar">
       <span class="me">
         <Avatar p={me} />
-        <span class="me-name">{me.name}</span>
+        <span class="me-name" data-fit>{me.name}</span>
         {me.admin && (
           <span class="crown" title="Yönetici">
             <IconCrown />
@@ -183,7 +183,7 @@ export function PlayersSheet({ room, me, onClose }: { room: RoomState; me: Playe
             <li key={p.id} class={`prow ${p.connected ? '' : 'off'}`}>
               <Avatar p={p} />
               <span class="prow-main">
-                <span class="prow-name">
+                <span class="prow-name" data-fit>
                   {p.name}
                   {p.admin && (
                     <span class="crown">

@@ -1,6 +1,7 @@
 // Su Savaşı — ana ekran. Akış: menü → takım seçme → geri sayım → maç → sonuç (A rövanş, B takımlar).
 // Doğrudan açılış (platformsuz): screen.html?humans=N (1. klavye) &bots=0|1 &auto=1 (hemen maç).
 import { connectScreen, type GamePlayer, type PadKey } from '@pocketplay/sdk';
+import { autoFit } from '@pocketplay/sdk/fit';
 import { PLAYER_COLORS } from '@pocketplay/protocol';
 import { Roster, TeamSelect, TeamView } from '@pocketplay/arena';
 import { botInput } from './bots';
@@ -21,6 +22,7 @@ const sdk = connectScreen();
 const root = document.getElementById('hud')!;
 const view = new View(document.getElementById('c') as HTMLCanvasElement, sdk.settings().quality);
 const hud = new Hud();
+autoFit();
 const teamView = new TeamView(root, T.TEAMS as unknown as [{ name: string; color: string }, { name: string; color: string }]);
 const select = new TeamSelect();
 

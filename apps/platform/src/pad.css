@@ -513,9 +513,6 @@ body[data-phase='menu'] .banner {
   font-size: var(--fs-sm);
 }
 .chip-name {
-  max-width: 9em;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .chip-dot {

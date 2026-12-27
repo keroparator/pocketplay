@@ -19,12 +19,12 @@ canvas#c { display: block; width: 100vw; height: 100vh; }
 #hud .panel { background: rgb(28 28 32 / 0.82); border-radius: 14px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.3); }
 
 /* Sıralama: ayrı satırlar, sıra numarası araç rengindeki kutuda. Satırlar transform ile yer değiştirir. */
-.standings { position: absolute; left: 1.2rem; top: 1.2rem; width: 12.5rem; }
-.standings .r { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 0.7rem; box-sizing: border-box; width: 11.5rem; height: 2.05rem; padding-right: 0.7rem; border-radius: 0.55rem; overflow: hidden; background: rgb(24 24 28 / 0.8); font-size: 1.1rem; font-weight: 600; transition: transform 0.35s ease-in-out; }
+.standings { position: absolute; left: 1.2rem; top: 1.2rem; width: var(--w, 12.5rem); }
+.standings .r { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 0.7rem; box-sizing: border-box; width: calc(var(--w, 12.5rem) - 1rem); height: 2.05rem; padding-right: 0.7rem; border-radius: 0.55rem; overflow: hidden; background: rgb(24 24 28 / 0.8); font-size: 1.1rem; font-weight: 600; transition: transform 0.35s ease-in-out, width 0.25s; }
 .standings .r i { flex: none; display: grid; place-items: center; width: 2.2rem; height: 100%; font-style: normal; font-weight: 800; color: #17171a; }
-.standings .r.f { width: 12.5rem; height: 2.5rem; font-size: 1.3rem; font-weight: 800; }
+.standings .r.f { width: var(--w, 12.5rem); height: 2.5rem; font-size: 1.3rem; font-weight: 800; }
 .standings .r.f i { width: 2.6rem; }
-.standings .nm { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.standings .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .standings em { margin-left: auto; font-style: normal; font-size: 0.85rem; font-weight: 500; color: #dcdce2; font-variant-numeric: tabular-nums; }
 .tag svg { width: 100%; height: 100%; }
 

@@ -1,8 +1,8 @@
 // Katılma ekranları: PIN, isim, son durum mesajları.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
+import { NAME_MAX } from '@pocketplay/protocol';
 import {
-  NAME_MAXLEN,
   clearNameError,
   clearPinError,
   goPin,
@@ -115,7 +115,7 @@ export function NameScreen({ s }: { s: Snap }) {
           <input
             ref={input}
             class={`text-input ${s.nameError ? 'bad' : ''}`}
-            maxLength={NAME_MAXLEN}
+            maxLength={NAME_MAX}
             autoComplete="nickname"
             enterKeyHint="go"
             placeholder="Adını yaz"

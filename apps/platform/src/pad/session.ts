@@ -1,7 +1,7 @@
 // Kumanda oturumu: katılma akışı + ControllerNet. Bileşenlerden bağımsız küçük bir mağaza.
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { ControllerNet, checkRoom, type ControllerStatus } from '@pocketplay/net';
-import { CODE_RE, PLAYER_COLORS, type CtrlMsg, type HostMsg, type LinkKind, type Phase } from '@pocketplay/protocol';
+import { CODE_RE, NAME_MAX, PLAYER_COLORS, type CtrlMsg, type HostMsg, type LinkKind, type Phase } from '@pocketplay/protocol';
 import { watchVersion } from '../version';
 
 export type RoomState = Extract<HostMsg, { t: 'state' }>;
@@ -24,7 +24,6 @@ export interface Snap {
   rtt: { ms: number; link: LinkKind } | null;
 }
 
-const NAME_MAX = 14;
 const MSG_NO_ROOM = 'Oda bulunamadı';
 const MSG_ROOM_GONE = 'Oda bulunamadı / kapanmış';
 const MSG_NAME_TAKEN = 'Bu isim kullanılıyor, başka isim seç';
@@ -351,8 +350,6 @@ export function rejoin() {
   if (snap.code && snap.name) startNet(snap.name);
   else goPin();
 }
-
-export const NAME_MAXLEN = NAME_MAX;
 
 // ------------------------------------------------------------------ açılış
 

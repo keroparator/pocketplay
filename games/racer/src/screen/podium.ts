@@ -138,7 +138,7 @@ export class Podium {
     const row = (e: PodiumEntry) => {
       const val = e.value ?? (e.time == null ? 'bitiremedi' : e.place === 1 || winner == null ? fmtTime(e.time) : `+${(e.time - winner).toFixed(2)}`);
       const dim = e.value == null && e.time == null;
-      return `<div class="pr${e.place <= 3 ? ' top' : ''}"><span class="pl">${e.place}</span><span class="dot" style="background:${e.color}"></span><span class="nm">${esc(e.name)}</span><span class="tm${dim ? ' dnf' : ''}">${esc(val)}</span></div>`;
+      return `<div class="pr${e.place <= 3 ? ' top' : ''}"><span class="pl">${e.place}</span><span class="dot" style="background:${e.color}"></span><span class="nm" data-fit>${esc(e.name)}</span><span class="tm${dim ? ' dnf' : ''}">${esc(val)}</span></div>`;
     };
     this.el.innerHTML = `<h2 class="ptitle">${esc(opt.title)}</h2><div class="ptags"></div><div class="ptable panel" style="--cols:${cols};--rows:${rows}">${entries.map(row).join('')}</div><div class="pfoot"></div>`;
     const tags = this.el.querySelector('.ptags')!;
@@ -212,14 +212,24 @@ export class Podium {
     });
     this.confetti.update(dt, t);
 
-    // İsim etiketleri araçların üstünde.
-    this.show3.forEach((c, i) => {
-      const el = this.tagEls[i];
-      if (!el) return;
-      const on = t >= DROP_AT[i] + DROP_TIME * 0.6;
+    // İsim etiketleri araçların üstünde. Uzun isimler birbirine binmesin: yandakiler ortayı geçmez
+    // (dışa kayar), birincinin etiketi yandakine değiyorsa onun üstüne çıkar.
+    const at = this.show3.slice(0, this.tagEls.length).map((c, i) => {
       this.v.set(c.x, c.top + 3.2, 0).project(this.cam);
-      el.style.opacity = on ? '1' : '0';
-      el.style.transform = `translate(${((this.v.x * 0.5 + 0.5) * W).toFixed(1)}px, ${((-this.v.y * 0.5 + 0.5) * H).toFixed(1)}px) translate(-50%, -100%)`;
+      const el = this.tagEls[i];
+      return { x: (this.v.x * 0.5 + 0.5) * W, y: (-this.v.y * 0.5 + 0.5) * H, w: el.offsetWidth, h: el.offsetHeight };
+    });
+    const gap = W * 0.006;
+    const [first, ...sides] = at;
+    for (const s of sides) {
+      const out = (s.w + gap) / 2;
+      s.x = s.x < first.x ? Math.min(s.x, first.x - out) : Math.max(s.x, first.x + out);
+    }
+    for (const s of sides) if (Math.abs(s.x - first.x) < (s.w + first.w) / 2 + gap) first.y = Math.min(first.y, s.y - s.h - gap);
+    at.forEach((p, i) => {
+      const el = this.tagEls[i];
+      el.style.opacity = t >= DROP_AT[i] + DROP_TIME * 0.6 ? '1' : '0';
+      el.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) translate(-50%, -100%)`;
     });
     renderer.render(this.scene, this.cam);
   }

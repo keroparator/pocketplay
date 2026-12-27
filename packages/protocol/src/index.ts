@@ -2,6 +2,8 @@
 // Oyunlar bu mesajları doğrudan görmez; SDK üzerinden konuşur.
 
 export const MAX_PLAYERS = 8;
+/** Oyuncu adının uzunluk sınırı. Bu sınırı geçen isim her ekranda tam görünmeli (`data-fit`, e2e `names`). */
+export const NAME_MAX = 14;
 
 export const PLAYER_COLORS = [
   // Vurgu rengiyle (mercan #ff5a36) karışmayacak şekilde seçildi.

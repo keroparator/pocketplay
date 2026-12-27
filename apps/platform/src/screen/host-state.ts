@@ -6,6 +6,7 @@ import { HostNet, type RoomInfo } from '@pocketplay/net';
 import {
   DEFAULT_SETTINGS,
   MAX_PLAYERS,
+  NAME_MAX,
   PLAYER_COLORS,
   nameKey,
   normalizeSettings,
@@ -330,7 +331,8 @@ export function startHost() {
 
 // ------------------------------------------------------------------ oyuncular
 
-function onJoin(pid: string, name: string, pref?: string) {
+function onJoin(pid: string, rawName: string, pref?: string) {
+  const name = rawName.slice(0, NAME_MAX);
   const t = leaveTimers.get(pid);
   if (t) clearTimeout(t);
   leaveTimers.delete(pid);

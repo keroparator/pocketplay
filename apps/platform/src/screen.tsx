@@ -4,6 +4,7 @@ import { render } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import type { NavKey } from '@pocketplay/protocol';
 import { onFirstGesture } from '@pocketplay/sdk/audio';
+import { autoFit } from '@pocketplay/sdk/fit';
 import { audioGesture, connected, host, nav, startHost } from './screen/host-state';
 import { useHost } from './screen/hooks';
 import { Lobby } from './screen/Lobby';
@@ -94,4 +95,5 @@ onFirstGesture(audioGesture);
 
 startHost();
 startSound();
+autoFit();
 render(<App />, document.getElementById('app')!);

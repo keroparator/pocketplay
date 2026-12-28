@@ -77,7 +77,7 @@ export async function runKahvehane(browser, base) {
     await press(admin, g, 'right');
     await sleep(150);
   }
-  check((await selected()) === 2, 'rafta Kahvehane seçildi');
+  check((await selected()) === 2, 'rafta Pişti seçildi');
   await shot(host, 'kahvehane-01-shelf');
   await press(admin, g, 'a');
   const frame = await waitFor(() => host.frames().find((f) => f.url().includes(GAME_URL)), 'oyun çerçevesi');
@@ -85,7 +85,7 @@ export async function runKahvehane(browser, base) {
   const until = (fn, what, arg, ms) => waitFor(() => kv(fn, arg), what, ms).then(() => true, () => false);
   const ok = (p) => p.then(() => true, () => false);
   const speed = (v) => kv((s) => (window.__kahvehane.speed = s), v);
-  check(await until(() => window.__kahvehane?.phase === 'menu', 'oyun menüsü', undefined, 30_000), 'Kahvehane açıldı, menü');
+  check(await until(() => window.__kahvehane?.phase === 'menu', 'oyun menüsü', undefined, 30_000), 'Pişti açıldı, menü');
   const menu = () =>
     kv(() => {
       const rows = [...document.querySelectorAll('.menu .row')];

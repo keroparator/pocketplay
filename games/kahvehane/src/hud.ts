@@ -75,7 +75,7 @@ export class Hud {
     const count = s.teams ? 4 : s.count;
     this.screen(
       'menu',
-      `<h1>Kahvehane</h1><h2>Pişti</h2>
+      `<h1>Pişti</h1>
       ${row('mode', `<span class="k">Mod</span><span>${s.teams ? 'Eşli' : 'Herkes tek'}</span>`)}
       ${row('seats', `<span class="k">Koltuk</span><span>${count}${s.teams ? ' <em>sabit</em>' : ''}</span>`, s.teams ? 'locked' : '')}
       ${row('demo', 'Anları izle', 'act')}

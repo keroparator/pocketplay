@@ -1,20 +1,24 @@
 // Roket Ralli — ana ekrandaki oyun menüsü (mod/pist seçimi, kupa ara tablosu ve sonuç). Yönetici
 // ortak kumandayla gezer. Üstte pist kartları (yalnız tek yarışta; kupada pistler rastgele), altta
-// yatay şerit: Mod (Tek yarış / Kupa), Botlar (platformda), BAŞLA.
+// yatay şerit: Mod (Tek yarış / Kupa), Botlar (platformda), Direksiyon (deneme modunda), BAŞLA.
 // Kartlarda: ←→ pist, ↓ şeridin başı (Mod), A başlat. Şeritte: ←→ gez (uçta durur), A değiştir/başlat, ↑ kartlar.
 import type { PadKey } from '@pocketplay/sdk';
 
-export type MenuRow = 'mode' | 'track' | 'bots' | 'start';
+export type MenuRow = 'mode' | 'track' | 'bots' | 'steer' | 'start';
 
 export interface MenuCtx {
   phase(): string;
   /** Bot kutusu gösterilsin mi (platformda evet; doğrudan açılışta bot sayısı adresten). */
   hasBots: boolean;
+  /** Direksiyon ayarı kutusu gösterilsin mi (yalnız deneme modu). */
+  hasSteer: boolean;
   /** Kupa modu seçili mi (pist kartları seçilmez). */
   cup(): boolean;
   toggleMode(): void;
   track(dir: -1 | 1): void;
   toggleBots(): void;
+  /** Sıradaki direksiyon ayarı. */
+  nextSteer(): void;
   start(): void;
   /** Sonuç ekranından pist/mod seçimine. */
   select(): void;
@@ -26,7 +30,7 @@ export interface MenuCtx {
 
 export function createMenu(ctx: MenuCtx) {
   /** Alt şeridin öğeleri, soldan sağa. */
-  const bar = (): MenuRow[] => (ctx.hasBots ? ['mode', 'bots', 'start'] : ['mode', 'start']);
+  const bar = (): MenuRow[] => ['mode', ...(ctx.hasBots ? (['bots'] as const) : []), ...(ctx.hasSteer ? (['steer'] as const) : []), 'start'];
   // Odak adıyla tutulur (kupada kartlar seçilmez olunca kaymasın).
   let focus: MenuRow = 'track';
   const current = (): MenuRow => (focus === 'track' && ctx.cup() ? 'mode' : focus);
@@ -72,6 +76,7 @@ export function createMenu(ctx: MenuCtx) {
         } else if (k === 'a') {
           if (row === 'mode') ctx.toggleMode();
           else if (row === 'bots') ctx.toggleBots();
+          else if (row === 'steer') ctx.nextSteer();
           else return ctx.start();
         }
       }

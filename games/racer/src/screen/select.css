@@ -14,7 +14,7 @@
 /* Kartlar: hepsi 32x27 çizilir, select.ts ölçekleyip yerleştirir. */
 .select .cards { position: absolute; left: 50%; top: calc(var(--u) * 11); }
 .select .card { position: absolute; top: 0; left: calc(var(--u) * -16); width: calc(var(--u) * 32); height: calc(var(--u) * 27); transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.3, 1); }
-.select .card .in { position: absolute; inset: 0; overflow: hidden; border-radius: calc(var(--u) * 1.4); box-shadow: 0 calc(var(--u)) calc(var(--u) * 2.5) rgb(0 0 0 / 0.35); }
+.select .card .in { position: absolute; inset: 0; overflow: hidden; background: #3a3d45; border-radius: calc(var(--u) * 1.4); box-shadow: 0 calc(var(--u)) calc(var(--u) * 2.5) rgb(0 0 0 / 0.35); }
 .select .card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .select .card .dim { position: absolute; inset: 0; background: #000; opacity: 0.28; transition: opacity 0.3s; }
 .select .card.on .dim, .select .kupa .card .dim { opacity: 0; }

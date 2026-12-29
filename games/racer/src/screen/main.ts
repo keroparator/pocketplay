@@ -11,10 +11,12 @@ import { Track, type TrackDef } from './track';
 import { city } from './tracks/city';
 import { forest } from './tracks/forest';
 import { snow } from './tracks/snow';
+import { proving } from './tracks/proving';
 import { buildWorld, type World } from './world';
 import * as TUNING from './tuning';
+import { STEER_PRESETS } from './tuning';
 import {
-  BOOST_SPEED, collideCars, createCar, giveBoost, LAPS, MAX_SPEED, mech, placeCar, resetMech, RESPAWN_V, SHIELD_TIME, springLaunch, STEP, stepCar, stepDraft, STUN_TIME, unsafeAt,
+  BOOST_SPEED, collideCars, createCar, giveBoost, LAPS, MAX_SPEED, mech, placeCar, resetMech, RESPAWN_V, SHIELD_TIME, springLaunch, steering, STEP, stepCar, stepDraft, STUN_TIME, unsafeAt,
   type Car, type PhysEvent,
 } from './physics';
 import { ItemBoxes, itemBand, pickItem, Rockets, rollItem } from './items';
@@ -39,8 +41,11 @@ const params = new URLSearchParams(location.search);
 const sdk = connectScreen();
 /** Grafik kalitesi: platform ayarı (SDK), doğrudan açılışta ?quality=low. Oyun içinde değişirse uygulanır. */
 let Q: Quality = qualityProfile(sdk.settings().quality);
-/** Pist listesi (menü sırası): şehir, orman, karlı (Paket 9). Kupa yarış sayısı min(3, pist sayısı). */
-const DEFS: TrackDef[] = [city, forest, snow];
+/** Deneme modu (`?test=1`; platform bunu ana ekran adresinden geçirir): deneme pisti ve direksiyon ayarı. */
+const TEST = params.get('test') === '1';
+/** Yarış pistleri (menü sırası): şehir, orman, karlı (Paket 9). Kupa yalnız bunlardan, yarış sayısı min(3, pist sayısı). */
+const RACE_DEFS: TrackDef[] = [city, forest, snow];
+const DEFS: TrackDef[] = TEST ? [...RACE_DEFS, proving] : RACE_DEFS;
 const COUNTDOWN = 3;
 /** İlk bitirenden sonra herkes (botlar dahil) beklenir; bu süre yalnız güvenlik ağı (telefonu bırakan,
  *  takılan oyuncu). Önceden 20 sn ve yalnız insanlar bekleniyordu: tek insan botlarla oynarken o bitirince
@@ -229,15 +234,18 @@ function goSelect() {
 
 function refreshSelect() {
   if (phase !== 'select') return;
+  // Kupada deneme pisti kartı gösterilmez.
+  const shown = mode === 'cup' ? RACE_DEFS : DEFS;
   hud.showSelect(
-    DEFS.map((d, i) => ({ info: d.info, path: cardPath(i) })),
-    sel,
+    shown.map((d, i) => ({ info: d.info, path: cardPath(i) })),
+    Math.min(sel, shown.length - 1),
     adminName(),
     players,
     sdk.standalone,
     sdk.standalone ? null : { on: fillBots, n: botList().length },
     menu.row,
-    { on: mode === 'cup', races: cupRaceCount(DEFS.length) },
+    { on: mode === 'cup', races: cupRaceCount(RACE_DEFS.length) },
+    TEST ? STEER_PRESETS[steering.preset].label : null,
   );
 }
 
@@ -260,7 +268,7 @@ function clearCars() {
 function startRace() {
   if (mode === 'cup' && !cup) {
     // Yeni kupa: her pist bir kez, rastgele sıra; yarış sayısı pist listesine bağlı (min(3, pist)).
-    cup = { order: cupOrder(DEFS.length), race: 0, rows: [] };
+    cup = { order: cupOrder(RACE_DEFS.length), race: 0, rows: [] };
     events.emit('cupStart', { races: cup.order.length, order: cup.order.map((i) => DEFS[i].info.id) });
   }
   if (cup) sel = cup.order[cup.race];
@@ -706,6 +714,7 @@ sdk.onPlayers((list) => {
 const menu = createMenu({
   phase: () => phase,
   hasBots: !sdk.standalone,
+  hasSteer: TEST,
   cup: () => mode === 'cup',
   toggleMode() {
     mode = mode === 'cup' ? 'single' : 'cup';
@@ -718,6 +727,10 @@ const menu = createMenu({
   },
   toggleBots() {
     fillBots = !fillBots;
+    refreshSelect();
+  },
+  nextSteer() {
+    steering.preset = (steering.preset + 1) % STEER_PRESETS.length;
     refreshSelect();
   },
   start: () => startRace(),
@@ -735,7 +748,7 @@ const pads = createPads(sdk, {
   skipIntro: () => skipIntro(),
 });
 // Ses (Paket 7): olaylar events.ts'ten, sürekli sesler her karede oyun durumundan (audio.ts).
-const sfx = createRaceAudio(sdk, () => ({ phase, paused, cars, menuKey: `${sel}|${menu.row}|${fillBots}` }));
+const sfx = createRaceAudio(sdk, () => ({ phase, paused, cars, menuKey: `${sel}|${menu.row}|${fillBots}|${steering.preset}` }));
 
 // Grafik kalitesi oyun içindeyken değişirse yeniden yüklemeden uygula (otomatik geçiş yok).
 sdk.onSettings((s, prev) => {
@@ -881,6 +894,9 @@ requestAnimationFrame(frame);
     trackIds: DEFS.map((d) => d.info.id),
     cupNext: () => cupNext(),
     get fillBots() { return fillBots; },
+    /** Direksiyon ayarı (STEER_PRESETS sırası: 0 bugünkü, 1 yumuşak, 2 önerilen). */
+    get steering() { return steering.preset; },
+    set steering(v: number) { steering.preset = v; refreshSelect(); },
     get menuRow() { return menu.row; },
     get cars() { return cars; },
     get track() { return cur.track; },

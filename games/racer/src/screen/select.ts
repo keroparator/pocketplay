@@ -41,7 +41,9 @@ export interface SelectState {
   standalone: boolean;
   /** null: bot kutusu yok (doğrudan açılış). */
   bots: { on: boolean; n: number } | null;
-  /** Odaktaki öğe: 'mode' | 'track' | 'bots' | 'start'. */
+  /** Seçili direksiyon ayarının adı; null: kutu yok (deneme modu dışında). */
+  steer: string | null;
+  /** Odaktaki öğe: 'mode' | 'track' | 'bots' | 'steer' | 'start'. */
   focus: string;
   cup: { on: boolean; races: number };
 }
@@ -58,14 +60,16 @@ export class SelectScreen {
     void ready.then(() => root.classList.remove('wait'));
   }
 
-  private build(tracks: SelectState['tracks']) {
-    this.root.innerHTML = `<div class="bg">${tracks.map((t) => `<img alt="" src="${IMAGES[t.info.id]?.bg ?? ''}">`).join('')}</div>
+  private build(tracks: SelectState['tracks'], steer: boolean) {
+    // Görseli olmayan pist (deneme) düz zeminli kartla görünür; boş `src` kırık görsel simgesi çizerdi.
+    const src = (url?: string) => (url ? ` src="${url}"` : '');
+    this.root.innerHTML = `<div class="bg">${tracks.map((t) => `<img alt=""${src(IMAGES[t.info.id]?.bg)}>`).join('')}</div>
       <div class="sh"></div>
       <div class="stage">
         <h1>Roket <span>Ralli</span></h1>
         <div class="cards">${tracks
           .map(
-            (t) => `<div class="card"><div class="in"><img alt="" src="${IMAGES[t.info.id]?.card ?? ''}"><div class="dim"></div><div class="shade"></div>
+            (t) => `<div class="card"><div class="in"><img alt=""${src(IMAGES[t.info.id]?.card)}><div class="dim"></div><div class="shade"></div>
               <svg class="m" viewBox="0 0 260 200"><path d="${t.path}" fill="none" stroke="#f4f4f5" stroke-width="12" stroke-linejoin="round"/></svg>
               <div class="tx"><h2></h2><p></p></div></div><div class="fr"></div></div>`,
           )
@@ -73,6 +77,7 @@ export class SelectScreen {
         <div class="bar">
           <div class="o mode"><span class="k">Mod</span><span class="v"></span></div>
           <div class="o bots"><span class="k">Botlar</span><span class="v"></span></div>
+          ${steer ? '<div class="o steer"><span class="k">Direksiyon</span><span class="v"></span></div>' : ''}
           <div class="go">BAŞLA</div>
         </div>
         <div class="pls"></div>
@@ -87,16 +92,18 @@ export class SelectScreen {
   }
 
   show(s: SelectState) {
-    if (this.cards.length !== s.tracks.length) this.build(s.tracks);
+    if (this.cards.length !== s.tracks.length) this.build(s.tracks, s.steer != null);
     this.root.classList.remove('hidden');
 
     const cup = s.cup.on;
     const scales = s.tracks.map((_, i) => (cup ? CUP : i === s.sel ? 1 : SMALL));
     const total = scales.reduce((a, k) => a + k * CARD_W, 0) + GAP * (scales.length - 1);
+    // Dördüncü kart (deneme pisti) sahneye sığsın diye hepsi birlikte küçülür.
+    const fit = Math.min(1, 92 / total);
     let left = -total / 2;
     this.cards.forEach((c, i) => {
       const w = scales[i] * CARD_W;
-      c.style.transform = `translateX(calc(var(--u) * ${(left + w / 2).toFixed(3)})) scale(${scales[i]})`;
+      c.style.transform = `translateX(calc(var(--u) * ${((left + w / 2) * fit).toFixed(3)})) scale(${scales[i] * fit})`;
       left += w + GAP;
       c.classList.toggle('on', !cup && i === s.sel);
       this.bgs[i].classList.toggle('on', i === s.sel);
@@ -112,6 +119,11 @@ export class SelectScreen {
     bots.classList.toggle('hidden', !s.bots);
     bots.classList.toggle('focus', s.focus === 'bots');
     if (s.bots) el(bots, '.v').textContent = !s.bots.on ? 'Kapalı' : s.bots.n ? `Açık · ${s.bots.n} bot` : 'Yer yok';
+    if (s.steer != null) {
+      const steer = el(this.root, '.o.steer');
+      el(steer, '.v').textContent = s.steer;
+      steer.classList.toggle('focus', s.focus === 'steer');
+    }
     el(this.root, '.go').classList.toggle('focus', s.focus === 'start');
 
     const key = JSON.stringify(s.players.map((p) => [p.name, p.color]));

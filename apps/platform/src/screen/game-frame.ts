@@ -46,7 +46,9 @@ export class GameFrame {
     private h: GameFrameHandlers,
   ) {
     this.el = document.createElement('iframe');
-    this.el.src = `${url}${url.includes('?') ? '&' : '?'}${settingsToQuery(settings)}`;
+    // Geliştirme parametresi: ana ekran `?test=1` ile açıldıysa oyuna da geçer (oyun yok sayabilir).
+    const test = new URLSearchParams(location.search).get('test') === '1' ? '&test=1' : '';
+    this.el.src = `${url}${url.includes('?') ? '&' : '?'}${settingsToQuery(settings)}${test}`;
     this.el.allow = 'autoplay; fullscreen';
     window.addEventListener('message', this.onMsg);
   }

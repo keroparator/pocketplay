@@ -15,7 +15,7 @@ import { proving } from './tracks/proving';
 import { buildWorld, type World } from './world';
 import * as TUNING from './tuning';
 import {
-  BOOST_SPEED, collideCars, createCar, giveBoost, LAPS, MAX_SPEED, mech, placeCar, resetMech, RESPAWN_V, SHIELD_TIME, springLaunch, STEP, trial, stepCar, stepDraft, STUN_TIME, unsafeAt,
+  BOOST_SPEED, collideCars, createCar, giveBoost, LAPS, MAX_SPEED, mech, placeCar, resetMech, RESPAWN_V, SHIELD_TIME, springLaunch, STEP, stepCar, stepDraft, STUN_TIME, unsafeAt,
   type Car, type PhysEvent,
 } from './physics';
 import { ItemBoxes, itemBand, pickItem, Rockets, rollItem } from './items';
@@ -244,7 +244,6 @@ function refreshSelect() {
     sdk.standalone ? null : { on: fillBots, n: botList().length },
     menu.row,
     { on: mode === 'cup', races: cupRaceCount(RACE_DEFS.length) },
-    TEST ? trial.driftBrake : null,
   );
 }
 
@@ -727,11 +726,6 @@ const menu = createMenu({
     fillBots = !fillBots;
     refreshSelect();
   },
-  hasDriftBrake: TEST,
-  toggleDriftBrake() {
-    trial.driftBrake = !trial.driftBrake;
-    refreshSelect();
-  },
   start: () => startRace(),
   select: () => goSelect(),
   next: () => cupNext(),
@@ -747,7 +741,7 @@ const pads = createPads(sdk, {
   skipIntro: () => skipIntro(),
 });
 // Ses (Paket 7): olaylar events.ts'ten, sürekli sesler her karede oyun durumundan (audio.ts).
-const sfx = createRaceAudio(sdk, () => ({ phase, paused, cars, menuKey: `${sel}|${menu.row}|${fillBots}|${trial.driftBrake}` }));
+const sfx = createRaceAudio(sdk, () => ({ phase, paused, cars, menuKey: `${sel}|${menu.row}|${fillBots}` }));
 
 // Grafik kalitesi oyun içindeyken değişirse yeniden yüklemeden uygula (otomatik geçiş yok).
 sdk.onSettings((s, prev) => {
@@ -893,9 +887,6 @@ requestAnimationFrame(frame);
     trackIds: DEFS.map((d) => d.info.id),
     cupNext: () => cupNext(),
     get fillBots() { return fillBots; },
-    /** Deneme seçimi "Driftte fren". DRIFT_FREN_SECIMI */
-    get driftBrake() { return trial.driftBrake; },
-    set driftBrake(v: boolean) { trial.driftBrake = v; refreshSelect(); },
     get menuRow() { return menu.row; },
     get cars() { return cars; },
     get track() { return cur.track; },

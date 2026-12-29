@@ -21,8 +21,6 @@ export const BOOST_ACCEL = 28.6;
 export const DRIFT_RADIUS = 24.4;
 /** Girişte dönüş hızı (ve gövde açısı) o anki değerden drift değerine bu sürede geçer (sn). */
 export const DRIFT_RAMP = 0.25;
-/** "Driftte fren" açıkken B bu kadar sn'den uzun basılı tutulursa frenler. DRIFT_FREN_SECIMI */
-export const DRIFT_BRAKE_HOLD = 0.2;
 /** Drift bu hızın üstünde başlar (m/s). */
 export const DRIFT_MIN_SPEED = 12;
 /** Direksiyon girdisi bu mutlak değerin üstündeyse "yön basılı" sayılır (kumanda ±1 yollar, bot ara değer). */

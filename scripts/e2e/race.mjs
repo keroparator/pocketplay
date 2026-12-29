@@ -122,7 +122,7 @@ export async function runZones(browser, base, track = 'city') {
 
 /**
  * Drift (deneme pisti): yumuşak giriş ve sabit yarıçaplı çember, virajın başında ortadan giren duvara değmeden
- * döner, erken/geç giren duvarda; başlatma/bitirme kuralları ve iki "Driftte fren" seçeneği. Girdi `__racer.drive` ile zorlanır.
+ * döner, erken/geç giren duvarda; başlatma/bitirme kuralları. Girdi `__racer.drive` ile zorlanır.
  */
 export async function runDrift(browser, base) {
   log('\n[drift] sabit çember, virajlar ve kurallar · deneme pisti');
@@ -271,41 +271,13 @@ export async function runDrift(browser, base) {
       }
     };
     const t0y = t.roadY(straight.s + 2, 0);
-    // Driftte fren. Kapalı (normal oyun): B basılı kalsa da hız düşmez. DRIFT_FREN_SECIMI
+    // Driftte fren yok: B basılı kalsa da hız düşmez.
     fresh();
     drive(1, true);
     hold(true, 1);
-    rules.offHoldNoBrake = a.drift === 1 && a.v >= 25;
-    // Açık: kısa dokunuş hız kaybettirmez, basılı tutunca frenler ve çember sürer.
-    R.driftBrake = true;
-    const onDrift = {};
-    fresh();
-    drive(1, true, 0.15);
-    hold(false, 0.3);
-    onDrift.tapKeepsSpeed = a.drift === 1 && a.v >= 25;
-    let v = a.v;
-    hold(true, 0.5);
-    onDrift.holdBrakes = a.drift === 1 && v - a.v > 6;
-    const hb = heading(), vb = a.v;
-    drive(1, true);
-    onDrift.circleWhileBraking = Math.abs((wrap(heading() - hb) * 120) / (vb / radius) - 1) < 0.08;
-    v = a.v;
-    hold(false, 0.3);
-    onDrift.releaseGas = a.drift === 1 && a.v > v;
-    v = a.v;
-    hold(true, 0.1);
-    onDrift.retapKeeps = a.drift === 1 && a.v >= v;
-    hold(true, 0.3);
-    onDrift.retapHoldBrakes = a.drift === 1 && a.v < v - 3;
-    drive(0, true);
-    onDrift.releaseEnds = a.drift === 0;
-    fresh();
-    drive(1, true);
-    hold(true, 1);
-    onDrift.slowEnds = a.drift === 0 && a.v < R.tuning.DRIFT_MIN_SPEED;
-    R.driftBrake = false;
+    rules.holdNoBrake = a.drift === 1 && a.v >= 25;
     R.drive(a.id, null);
-    return { arcs: arcs.length, straight: straight.len, circles, entry, middle, wrong, rules, onDrift };
+    return { arcs: arcs.length, straight: straight.len, circles, entry, middle, wrong, rules };
   });
   const radii = r.circles.map((c) => c.radius);
   check(r.circles.every((c) => c.drift === 1 && Math.abs(c.radius - 24.4) < 0.7 && c.lost <= 0), `düz yolda drift 24,4 m çember (${radii.map((x) => x.toFixed(2)).join(' / ')} m), hız düşmez`, JSON.stringify(r.circles));
@@ -316,23 +288,7 @@ export async function runDrift(browser, base) {
   check(r.arcs === 9 && !hit.length, `${r.arcs} virajda başında ortadan driftle giren duvara değmez (merkezden en çok ${worst.toFixed(2)} m)`, JSON.stringify(hit));
   check(r.wrong.length > 4 && r.wrong.every((x) => x.wall), `erken (15 m) ya da geç (12 m) giren duvara değer (${r.wrong.filter((x) => x.wall).length}/${r.wrong.length})`, JSON.stringify(r.wrong));
   const bad = Object.entries(r.rules).filter(([, ok]) => !ok).map(([k]) => k);
-  check(!bad.length, 'drift başlatma/bitirme kuralları (driftte fren kapalı)', bad.join(', '));
-  const badOn = Object.entries(r.onDrift).filter(([, ok]) => !ok).map(([k]) => k);
-  check(!badOn.length, 'driftte fren açık: basılı B frenler, drift ve çember sürer', badOn.join(', '));
-  // Menü kutusu (yalnız deneme modunda); seçim yarış başlayınca korunur.
-  await page.goto(`${base}/games/racer/screen.html?test=1&bots=1`);
-  await waitFor(() => page.evaluate(() => window.__racer?.phase === 'select'), 'pist seçimi', 30_000);
-  for (const [key, row] of [['ArrowDown', 'mode'], ['ArrowRight', 'drift']]) {
-    await page.keyboard.press(key);
-    await waitFor(() => page.evaluate((x) => window.__racer.menuRow === x, row), row);
-  }
-  await page.keyboard.press('Enter');
-  await waitFor(() => page.evaluate(() => window.__racer.driftBrake), 'kutu açık');
-  await shot(page, 'drift-menu');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('Enter');
-  await waitFor(() => page.evaluate(() => window.__racer.phase !== 'select'), 'yarış');
-  check(await page.evaluate(() => window.__racer.driftBrake), '"Driftte fren" menüden açılır, yarışta korunur');
+  check(!bad.length, 'drift başlatma/bitirme kuralları', bad.join(', '));
   check(errors.length === 0, 'sayfa hatası yok', errors.slice(0, 5).join(' | '));
   await page.context().close();
 }

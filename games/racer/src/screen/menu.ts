@@ -1,10 +1,10 @@
 // Roket Ralli — ana ekrandaki oyun menüsü (mod/pist seçimi, kupa ara tablosu ve sonuç). Yönetici
 // ortak kumandayla gezer. Üstte pist kartları (yalnız tek yarışta; kupada pistler rastgele), altta
-// yatay şerit: Mod (Tek yarış / Kupa), Botlar (platformda), Driftte fren (deneme modunda), BAŞLA.
+// yatay şerit: Mod (Tek yarış / Kupa), Botlar (platformda), BAŞLA.
 // Kartlarda: ←→ pist, ↓ şeridin başı (Mod), A başlat. Şeritte: ←→ gez (uçta durur), A değiştir/başlat, ↑ kartlar.
 import type { PadKey } from '@pocketplay/sdk';
 
-export type MenuRow = 'mode' | 'track' | 'bots' | 'drift' | 'start';
+export type MenuRow = 'mode' | 'track' | 'bots' | 'start';
 
 export interface MenuCtx {
   phase(): string;
@@ -15,9 +15,6 @@ export interface MenuCtx {
   toggleMode(): void;
   track(dir: -1 | 1): void;
   toggleBots(): void;
-  /** "Driftte fren" kutusu (yalnız deneme modu). DRIFT_FREN_SECIMI */
-  hasDriftBrake: boolean;
-  toggleDriftBrake(): void;
   start(): void;
   /** Sonuç ekranından pist/mod seçimine. */
   select(): void;
@@ -29,7 +26,7 @@ export interface MenuCtx {
 
 export function createMenu(ctx: MenuCtx) {
   /** Alt şeridin öğeleri, soldan sağa. */
-  const bar = (): MenuRow[] => ['mode', ...(ctx.hasBots ? (['bots'] as const) : []), ...(ctx.hasDriftBrake ? (['drift'] as const) : []), 'start'];
+  const bar = (): MenuRow[] => ['mode', ...(ctx.hasBots ? (['bots'] as const) : []), 'start'];
   // Odak adıyla tutulur (kupada kartlar seçilmez olunca kaymasın).
   let focus: MenuRow = 'track';
   const current = (): MenuRow => (focus === 'track' && ctx.cup() ? 'mode' : focus);
@@ -75,7 +72,6 @@ export function createMenu(ctx: MenuCtx) {
         } else if (k === 'a') {
           if (row === 'mode') ctx.toggleMode();
           else if (row === 'bots') ctx.toggleBots();
-          else if (row === 'drift') ctx.toggleDriftBrake();
           else return ctx.start();
         }
       }

@@ -18,7 +18,8 @@ export const BOOST_ACCEL = 28.6;
 // Yön (← ya da →) basılıyken B'ye dokunmak drifti başlatır; B bırakılınca sürer. B yönden en çok
 // DRIFT_B_EARLY sn önce basılmışsa da drift başlar (o arada frenin aldığı hız geri verilir); daha uzun
 // süredir basılı B'ye yön eklemek frendir. Biter: yön DRIFT_LIFT sn'den uzun bırakılınca, ters yöne
-// basılınca, driftte B'ye yeniden basılınca (araç B basılı kaldıkça frenler) ya da hız
+// basılınca, driftte B'ye yeniden basılınca (araç B basılı kaldıkça frenler; o basışın DRIFT_B_EARLY'si içinde
+// ters yön de varsa yeni yönde drift başlar) ya da hız
 // DRIFT_KEEP_SPEED'in altına inince. Drift boost vermez (D6); kazancı virajı daha hızlı dönmek.
 /** Drift bu hızın üstünde başlar (m/s; 16 → 12, D5). */
 export const DRIFT_MIN_SPEED = 12;

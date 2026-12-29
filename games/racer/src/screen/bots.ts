@@ -121,6 +121,8 @@ export function botThink(main: Track, c: Car, cars: Car[], rockets: Rockets, spr
       c.inB = false;
     } else if (c.v > safe * 1.2) {
       c.inB = true;
+      // Ters yönle birlikte basılan B yeni drift başlatırdı; bot burada yalnız frenlemek istiyor.
+      c.inS = clamp(c.inS, -DRIFT_STEER_IN + 0.02, DRIFT_STEER_IN - 0.02);
     } else {
       c.inB = false;
       c.inS = c.driftDir * Math.max(c.inS * c.driftDir, DRIFT_STEER_IN + 0.02);

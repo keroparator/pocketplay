@@ -376,6 +376,20 @@ export async function runMech(browser, base, track = 'forest') {
       R.drive(a.id, inp);
       R.simulate(sec);
     };
+    // Aracı ileride boşluk/rampa olmayan düz bir noktaya koyar (denetimler önceki adımların sürüklediği yere bağlı olmasın).
+    const straight = () => {
+      const t = R.track;
+      const clear = (s) => {
+        for (let o = -5; o <= 110; o += 2) if (t.at(s + o).flags & 3 || (o <= 80 && Math.abs(t.at(s + o).k) > 0.006)) return false;
+        return true;
+      };
+      let s = 0;
+      while (s < t.L && !clear(s)) s += 2;
+      let ds = (((s - a.s) % t.L) + t.L) % t.L;
+      if (ds > t.L / 2) ds -= t.L;
+      Object.assign(a, { s, d: 0, br: -1, dist: a.dist + ds, psi: 0, beta: 0, steer: 0, y: t.roadY(s, 0), vy: 0, air: false, v: 25 });
+      return s < t.L;
+    };
     const speedUp = () => {
       run({ b: false }, 2.5);
       return a.v > R.tuning.DRIFT_MIN_SPEED + 2 && !a.drift;
@@ -416,12 +430,50 @@ export async function runMech(browser, base, track = 'forest') {
     run({ s: 0, b: true }, 0.1);
     run({ s: 1, b: true }, 0.02);
     out.earlyB = a.drift && v0 - a.v < 1.5; // frenin aldığı ~3 m/s geri verilir
+    // S virajı: drift sürerken ters yön ve B (aynı adımda, B önce, B sonra) yeni yönde drift başlatır.
+    out.straight = true;
+    const rightDrift = () => {
+      run({ s: 0, b: false }, 0.3);
+      out.straight = straight() && out.straight;
+      run({ s: 0, b: false }, 0.3);
+      run({ s: 1, b: true }, 0.05);
+      run({ s: 1, b: false }, 0.2);
+      return a.drift && a.driftDir === 1;
+    };
+    const left = () => a.drift && a.driftDir === -1;
+    out.chain = rightDrift();
+    run({ s: -1, b: true }, 0.02);
+    out.sameStep = left();
+    out.chain = rightDrift() && out.chain;
+    run({ s: 1, b: true }, 0.05);
+    run({ s: -1, b: true }, 0.02);
+    out.bFirst = left();
+    out.chain = rightDrift() && out.chain;
+    run({ s: -1, b: false }, 0.1);
+    run({ s: -1, b: true }, 0.02);
+    out.bLater = left();
+    out.chain = rightDrift() && out.chain;
+    run({ s: 1, b: true }, 0.25);
+    out.sameDirBrakes = !a.drift;
+    run({ s: -1, b: true }, 0.1);
+    out.longB = !a.drift;
+    // Erken B'yi bırakıp motor toparladıktan sonra gelen yön: geri verme basış anındaki hızı aşmaz.
+    run({ s: 0, b: false }, 0.3);
+    out.straight = straight() && out.straight;
+    run({ s: 0, b: false }, 2);
+    const vTap = a.v;
+    run({ s: 0, b: true }, 0.05);
+    run({ s: 0, b: false }, 0.08);
+    run({ s: 1, b: false }, 0.01);
+    out.overSpeed = a.v - vTap;
+    out.cap = a.drift && out.overSpeed <= 0.1;
     run({ b: false }, 0.5);
     out.noBoost = a.boostSeq - seq0 === R.mech.boosts.pad - pad0;
     out.drifts = R.mech.drifts;
 
     // --- zıplatan kutu: önüne kutu, düz sür.
     speedUp();
+    straight();
     a.shield = 0;
     const h0 = R.mech.springs.hit;
     R.springAhead(a.id, 6);
@@ -444,6 +496,7 @@ export async function runMech(browser, base, track = 'forest') {
     out.springGone = R.springs.length === 0;
     // Kalkan korur.
     speedUp();
+    straight();
     a.shield = 3;
     const bl0 = R.mech.springs.block, h1 = R.mech.springs.hit;
     R.springAhead(a.id, 6);
@@ -473,6 +526,12 @@ export async function runMech(browser, base, track = 'forest') {
   check(r.endOnRetap && r.retapBrakes, 'drift: B\'ye yeniden basınca biter, B basılıyken düz fren');
   check(r.brakeThenDir, 'drift: B uzun süre basılıyken yön → fren, drift değil');
   check(r.earlyB, 'drift: B yönden 0,1 sn önce basılınca da başlar');
+  check(r.straight && r.chain, 'S virajı denetimi: sağ drift kuruldu');
+  check(r.sameStep, 'drift: ters yön ve B aynı adımda → yeni yönde drift');
+  check(r.bFirst, 'drift: B ters yönden 50 ms önce → yeni yönde drift');
+  check(r.bLater, 'drift: B ters yönden 100 ms sonra → yeni yönde drift');
+  check(r.sameDirBrakes && r.longB, 'drift: aynı yönde B → fren; uzun basılı B sonradan ters yönle drift başlatmaz');
+  check(r.cap, `drift: erken B geri vermesi basış anındaki hızı aşmaz (fark ${r.overSpeed.toFixed(2)} m/s)`);
   check(r.noBoost, 'drift boost vermez', JSON.stringify(r));
   check(r.springHit && r.springH > 1.2 && r.springStun > 0 && r.springStun <= 1.5, `zıplatan kutu: araç havalanır (${r.springH.toFixed(1)} m), sersemleme ≤1,5 sn (${r.springStun.toFixed(2)})`, JSON.stringify(r.springDbg));
   check(r.immune && r.springGone, 'zıplatan kutu: sersemleme sonrası dokunulmazlık, çarpan kutu yok olur');

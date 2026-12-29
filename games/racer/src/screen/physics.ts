@@ -66,6 +66,9 @@ export interface Car {
    *  frenin aldığı hız (yön geç gelip drift başlarsa geri verilir). */
   bAge: number;
   braked: number;
+  /** O basış anındaki hız (geri verme bunu aşmaz) ve basışın bitirdiği driftin yönü (o yöne yeniden başlatmaz). */
+  tapV: number;
+  noDir: number;
   /** Driftte yönün kesik kaldığı süre (sn). */
   liftT: number;
   item: ItemKind | null;
@@ -141,7 +144,7 @@ export function createCar(p: { id: string; name: string; color: string }, bot: b
     id: p.id, name: p.name, color: p.color, bot, away: false,
     s: 0, d: 0, psi: 0, beta: 0, v: 0, y: 0, vy: 0, air: false, airT: 0,
     dist: 0, finished: null, place: 1, steer: 0,
-    inS: 0, inB: false, inAt: 0, prevB: false, bAge: Infinity, braked: 0, liftT: 0,
+    inS: 0, inB: false, inAt: 0, prevB: false, bAge: Infinity, braked: 0, tapV: 0, noDir: 0, liftT: 0,
     item: null, shield: 0, turbo: 0, boostMul: 1, boostSeq: 0, drift: false, driftT: 0, driftDir: 0, draftT: 0, onPad: false, ground: null, br: -1, cutLap: -99, cutWant: false,
     activeMax: 1, stun: 0, spinK: 1, spin: 0, roll: 0, flip: 0, immune: 0,
     respawn: 0, respawnS: 0, respawnDist: null, respawnV: RESPAWN_V, catchCd: 0, catchAhead: null, falling: false, ghost: 0, offT: 0,
@@ -388,31 +391,37 @@ export function stepCar(main: Track, c: Car, dt: number, o: StepOpts) {
 
   // Drift (D1–D5, kurallar tuning.ts'te): yön basılıyken B'nin basış anı ya da B'den en çok DRIFT_B_EARLY sn
   // sonra gelen yön başlatır (B bırakılınca sürer). Biter: yön DRIFT_LIFT'ten uzun bırakılınca, ters yöne
-  // basılınca, driftte B'ye yeniden basılınca (o adımdan itibaren B basılı kaldıkça düz fren; yeni drift için
-  // yeni tık), hız DRIFT_KEEP_SPEED'in altına inince, sersemleme ya da yarış dışı. Havada sürer (küçük
-  // tümseklerde bitmesin).
+  // basılınca, driftte B'ye yeniden basılınca (o adımdan itibaren B basılı kaldıkça düz fren; aynı yönde yeni
+  // drift için yeni tık, ters yön o basışla yeni drift başlatır), hız DRIFT_KEEP_SPEED'in altına inince,
+  // sersemleme ya da yarış dışı. Havada sürer (küçük tümseklerde bitmesin).
   const bTap = brake && !c.prevB;
   c.prevB = c.inB;
   c.bAge += dt;
-  if (bTap) c.bAge = c.braked = 0;
+  if (bTap) {
+    c.bAge = c.braked = c.noDir = 0;
+    c.tapV = c.v;
+  }
   const dir = Math.abs(steerIn) > DRIFT_STEER_IN ? Math.sign(steerIn) : 0;
   if (c.drift) {
     c.liftT = dir === 0 ? c.liftT + dt : 0;
     if (c.stun > 0 || !o.racing || bTap || dir === -c.driftDir || c.liftT > DRIFT_LIFT || c.v < DRIFT_KEEP_SPEED) {
+      // Bitiren B basışı yalnız ters yöne yeni drift başlatabilir (S virajı); basışsız bitişte eski basış geçersiz.
+      if (bTap) c.noDir = c.driftDir;
+      else c.bAge = Infinity;
       c.drift = false;
       c.driftT = 0;
       c.driftDir = 0;
-      // Bitiren basış yeni drift başlatmaz.
-      c.bAge = Infinity;
     } else {
       c.driftT += dt;
       if (c.bot) mech.botDriftT += dt;
     }
-  } else if (dir !== 0 && c.bAge <= DRIFT_B_EARLY && c.v + c.braked > DRIFT_MIN_SPEED) {
+  }
+  if (!c.drift && dir !== 0 && dir !== c.noDir && c.bAge <= DRIFT_B_EARLY && c.v + c.braked > DRIFT_MIN_SPEED) {
     c.drift = true;
     c.driftT = 0;
     c.driftDir = dir;
-    c.v += c.braked;
+    // B bırakılıp motor hızı toparlamışsa geri verme basış anındaki hızı aşmasın.
+    c.v = Math.max(c.v, Math.min(c.v + c.braked, c.tapV));
     c.braked = 0;
     c.bAge = Infinity;
     c.liftT = 0;

@@ -61,15 +61,18 @@ export class SelectScreen {
   }
 
   private build(tracks: SelectState['tracks'], steer: boolean) {
-    // Görseli olmayan pist (deneme) düz zeminli kartla görünür; boş `src` kırık görsel simgesi çizerdi.
-    const src = (url?: string) => (url ? ` src="${url}"` : '');
-    this.root.innerHTML = `<div class="bg">${tracks.map((t) => `<img alt=""${src(IMAGES[t.info.id]?.bg)}>`).join('')}</div>
+    // Görseli olmayan pist (deneme) düz zeminli kartla görünür (src'siz img çerçeve çizer; arka planda sıra
+    // bozulmasın diye boş öğe).
+    const img = (url: string | undefined, none = '') => (url ? `<img alt="" src="${url}">` : none);
+    // DOM yeniden kuruluyor: oyuncu adları da yeniden yazılsın.
+    this.playersKey = '';
+    this.root.innerHTML = `<div class="bg">${tracks.map((t) => `${img(IMAGES[t.info.id]?.bg, '<i></i>')}`).join('')}</div>
       <div class="sh"></div>
       <div class="stage">
         <h1>Roket <span>Ralli</span></h1>
         <div class="cards">${tracks
           .map(
-            (t) => `<div class="card"><div class="in"><img alt=""${src(IMAGES[t.info.id]?.card)}><div class="dim"></div><div class="shade"></div>
+            (t) => `<div class="card"><div class="in">${img(IMAGES[t.info.id]?.card)}<div class="dim"></div><div class="shade"></div>
               <svg class="m" viewBox="0 0 260 200"><path d="${t.path}" fill="none" stroke="#f4f4f5" stroke-width="12" stroke-linejoin="round"/></svg>
               <div class="tx"><h2></h2><p></p></div></div><div class="fr"></div></div>`,
           )
@@ -84,7 +87,7 @@ export class SelectScreen {
         <div class="who"></div>
       </div>`;
     this.cards = [...this.root.querySelectorAll<HTMLElement>('.card')];
-    this.bgs = [...this.root.querySelectorAll<HTMLElement>('.bg img')];
+    this.bgs = [...this.root.querySelectorAll<HTMLElement>('.bg > *')];
     tracks.forEach((t, i) => {
       el(this.cards[i], 'h2').textContent = t.info.title;
       el(this.cards[i], 'p').textContent = t.info.sub;

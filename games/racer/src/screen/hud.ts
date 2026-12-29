@@ -80,7 +80,7 @@ export class Hud {
   /**
    * Pist seçimi (oyun menüsü, select.ts). Yönetici ortak kumandayla gezer: kartlarda ←→ pist, ↓ şerit;
    * şeritte ←→ Mod / Botlar / BAŞLA, A seç, ↑ kartlar.
-   * focus: odaktaki öğe ('mode' | 'track' | 'bots' | 'start'); bots null ise bot kutusu yok.
+   * focus: odaktaki öğe ('mode' | 'track' | 'bots' | 'drift' | 'start'); bots null ise bot kutusu yok.
    * cup: Tek yarış / Kupa; kupada üç kart eşit, pistler rastgele.
    */
   showSelect(
@@ -92,8 +92,9 @@ export class Hud {
     bots: { on: boolean; n: number } | null = null,
     focus = 'track',
     cup: { on: boolean; races: number } = { on: false, races: 0 },
+    driftBrake: boolean | null = null,
   ) {
-    this.select.show({ tracks, sel, adminName, players, standalone, bots, focus, cup });
+    this.select.show({ tracks, sel, adminName, players, standalone, bots, focus, cup, driftBrake });
   }
   hideSelect() {
     this.select.hide();

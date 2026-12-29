@@ -1,9 +1,10 @@
-// Deneme pisti (yalnız deneme modunda, `?test=1`): süssüz, düz zemin. Bütün virajlar drift çemberinin
-// (DRIFT_RADIUS) dilimi: 90°, 180°, 240° (kendini kesmeden en uzunu), arka arkaya iki 90° ve S. Zemin ve
+// Deneme pisti (yalnız deneme modunda, `?test=1`): süssüz, düz zemin. Bütün virajlar ARC_R yarıçaplı
+// çember dilimi (drift çemberi bilerek biraz daha geniş): 90°, 180°, 240° (kendini kesmeden en uzunu), arka arkaya iki 90° ve S. Zemin ve
 // renkler şehirden; kestirme ve tuzak yok.
 import type { TrackDef } from '../track';
-import { DRIFT_RADIUS } from '../tuning';
 import { CITY } from '../env/biomes';
+
+const ARC_R = 22;
 
 /** Başlangıçtan itibaren parçalar: düz (m) ya da yay [açı (derece; + sağa, - sola)]. */
 const PATH: (number | [deg: number])[] = [
@@ -32,12 +33,12 @@ function points() {
   let x = 0, z = 0, th = 0;
   for (const part of PATH) {
     const dth = typeof part === 'number' ? 0 : (part[0] * Math.PI) / 180;
-    const len = typeof part === 'number' ? part : DRIFT_RADIUS * Math.abs(dth);
+    const len = typeof part === 'number' ? part : ARC_R * Math.abs(dth);
     const n = Math.max(1, Math.round(len / 3));
     for (let i = 0; i < n; i++) {
       // Adımın kirişi: yayda orta açıya doğru.
       const a = dth / n;
-      const chord = a ? 2 * DRIFT_RADIUS * Math.sin(Math.abs(a) / 2) : len / n;
+      const chord = a ? 2 * ARC_R * Math.sin(Math.abs(a) / 2) : len / n;
       x += chord * Math.cos(th + a / 2);
       z += chord * Math.sin(th + a / 2);
       th += a;

@@ -351,13 +351,13 @@ export class MechFx {
       const p = r.position;
       // Drift: arka tekerleklerden dolgun lastik dumanı ve kıvılcım, drift bitene kadar.
       if (c.drift && !c.air) {
-        const puffs = Math.floor(70 * P.rate * dt + Math.random());
+        const puffs = Math.floor(50 * P.rate * dt + Math.random());
         for (let k = 0; k < puffs; k++) {
           const w = REAR_CONTACTS[k % 2];
           P.emit(
             p.x + this.fwd.x * w[0] + this.side.x * w[2] + (Math.random() - 0.5) * 0.6, p.y + 0.35, p.z + this.fwd.z * w[0] + this.side.z * w[2] + (Math.random() - 0.5) * 0.6,
             (Math.random() - 0.5) * 2.4, 0.6 + Math.random(), (Math.random() - 0.5) * 2.4,
-            Math.random() < 0.5 ? 0xf2f2f4 : 0xb4bac6, 0.9 + Math.random() * 0.5, 0.7, { grow: 2.4, drag: 2, alpha: 0.7 },
+            Math.random() < 0.5 ? 0xf2f2f4 : 0xb4bac6, 0.9 + Math.random() * 0.5, 0.7, { grow: 2.4, drag: 2, alpha: 0.6 },
           );
         }
         const n = Math.floor(55 * P.rate * dt + Math.random());

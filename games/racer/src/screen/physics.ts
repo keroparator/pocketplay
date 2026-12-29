@@ -8,7 +8,7 @@ import { F_GAP, F_RAMP, type Track, type ZoneKind } from './track';
 import { angDiff, clamp } from './util';
 import {
   BOOST_ACCEL, BOOST_MUL, BOOST_TIME, DRAFT_BOOST_MUL, DRAFT_DECAY, DRAFT_LAT, DRAFT_MAX, DRAFT_MIN, DRAFT_MIN_SPEED, DRAFT_TIME,
-  DRIFT_LEAN, DRIFT_MIN_SPEED, DRIFT_RADIUS, DRIFT_STEER_IN,
+  DRIFT_BRAKE_HOLD, DRIFT_LEAN, DRIFT_MIN_SPEED, DRIFT_RADIUS, DRIFT_RAMP, DRIFT_STEER_IN,
   ICE_ACCEL, ICE_GRIP, ICE_SLIP_LOSS, ICE_TURN, IMMUNE_TIME, MUD_DECEL, MUD_SPEED,
   SPRING_FLIP, SPRING_KEEP_V, SPRING_SPIN, SPRING_STUN, SPRING_VY, STEER_FADE,
 } from './tuning';
@@ -31,6 +31,9 @@ export const SHIELD_TIME = 3;
 export const RESPAWN_TIME = 1.5;
 /** Düşen araç yeniden bu hızla konur (m/s). */
 export const RESPAWN_V = 16;
+/** Deneme modundaki "Driftte fren" seçimi. DRIFT_FREN_SECIMI: karar verilince bu nesne ve adı geçen yerler silinir. */
+export const trial = { driftBrake: false };
+
 export interface Car {
   id: string;
   name: string;
@@ -70,6 +73,11 @@ export interface Car {
   /** Süren driftin yönü (1 sağ, -1 sol, 0 yok) ve gövdenin gidiş yönünden görünür sapması (rad). */
   drift: number;
   lean: number;
+  /** Drift girişinin kalan süresi (sn) ve gidiş yönünün son dönüş hızı (rad/s). */
+  driftIn: number;
+  turn: number;
+  /** B'nin kesintisiz basılı kaldığı süre (sn). DRIFT_FREN_SECIMI */
+  bHeld: number;
   /** Rüzgâr tüneli dolumu (sn). */
   draftT: number;
   /** Hız şeridi üstünde mi (girişte bir kez boost). */
@@ -130,7 +138,7 @@ export function createCar(p: { id: string; name: string; color: string }, bot: b
     s: 0, d: 0, psi: 0, beta: 0, v: 0, y: 0, vy: 0, air: false, airT: 0,
     dist: 0, finished: null, place: 1, steer: 0,
     inS: 0, inB: false, inAt: 0, prevB: false,
-    item: null, shield: 0, turbo: 0, boostMul: 1, boostSeq: 0, drift: 0, lean: 0, draftT: 0, onPad: false, ground: null, br: -1, cutLap: -99, cutWant: false,
+    item: null, shield: 0, turbo: 0, boostMul: 1, boostSeq: 0, drift: 0, lean: 0, driftIn: 0, turn: 0, bHeld: 0, draftT: 0, onPad: false, ground: null, br: -1, cutLap: -99, cutWant: false,
     activeMax: 1, stun: 0, spinK: 1, spin: 0, roll: 0, flip: 0, immune: 0,
     respawn: 0, respawnS: 0, respawnDist: null, respawnV: RESPAWN_V, catchCd: 0, catchAhead: null, falling: false, ghost: 0, offT: 0,
     pos: new THREE.Vector3(), prevPos: new THREE.Vector3(), quat: new THREE.Quaternion(), prevQuat: new THREE.Quaternion(),
@@ -249,6 +257,7 @@ export function placeCar(track: Track, c: Car, s: number, d: number, v: number) 
   c.flip = 0;
   c.drift = 0;
   c.lean = 0;
+  c.turn = 0;
   c.draftT = 0;
   syncPose(track, c, true);
 }
@@ -374,18 +383,24 @@ export function stepCar(main: Track, c: Car, dt: number, o: StepOpts) {
   c.prevB = c.inB;
   const dir = Math.abs(steerIn) > DRIFT_STEER_IN ? Math.sign(steerIn) : 0;
   const was = c.drift;
-  if (was && (dir !== was || bTap)) {
+  // Driftte fren açıkken B drifti bitirmez, fren yapar; drift düşük hızda da biter. DRIFT_FREN_SECIMI
+  c.bHeld = brake ? c.bHeld + dt : 0;
+  if (was && (dir !== was || (trial.driftBrake ? c.v < DRIFT_MIN_SPEED : bTap))) {
     c.drift = 0;
     c.steer = 0;
   }
   if (bTap && dir && dir !== was && c.v > DRIFT_MIN_SPEED) {
     c.drift = dir;
+    c.driftIn = DRIFT_RAMP;
     // Gövde açısı sıçramasın: gidiş yönünden sapma görünüme aktarılır.
     c.lean += angDiff(c.beta, c.psi);
     mech.drifts++;
     if (c.bot) mech.botDrifts++;
   }
-  c.lean += (c.drift * DRIFT_LEAN - c.lean) * (1 - Math.exp(-12 * dt));
+  // Girişte dönüş ve gövde açısı aynı doğrusal geçişle (bu adımın payı); sonrasında dönüş tam değerinde.
+  const ramp = c.drift && c.driftIn > 0 ? Math.min(1, dt / c.driftIn) : 0;
+  c.driftIn -= dt;
+  c.lean += (c.drift * DRIFT_LEAN - c.lean) * (ramp || 1 - Math.exp(-12 * dt));
 
   // Hız hedefi.
   let vmax = MAX_SPEED * c.skill;
@@ -396,8 +411,8 @@ export function stepCar(main: Track, c: Car, dt: number, o: StepOpts) {
   if (!o.racing) vmax = 0;
 
   if (!c.air) {
-    // Driftte fren yok (B basılı kalsa da).
-    if (brake && !c.drift) {
+    // Driftte fren yok (B basılı kalsa da); deneme seçimi açıksa basılı tutunca var. DRIFT_FREN_SECIMI
+    if (brake && (!c.drift || (trial.driftBrake && c.bHeld > DRIFT_BRAKE_HOLD))) {
       if (c.v > 0.5) {
         c.v -= BRAKE * dt;
       } else c.v = Math.max(-REVERSE, c.v - 12 * dt);
@@ -410,9 +425,12 @@ export function stepCar(main: Track, c: Car, dt: number, o: StepOpts) {
   } else c.v *= 1 - 0.05 * dt;
 
   // Dönüş.
+  const beta0 = c.beta;
   if (c.drift && !c.air) {
-    // Gidiş yönü DRIFT_RADIUS'luk çember çizer; hız, yol ve zemin fark etmez.
-    c.psi = c.beta = c.beta + (c.drift * c.v * dt) / DRIFT_RADIUS;
+    // Gidiş yönü DRIFT_RADIUS'luk çember çizer (girişte yumuşak geçişle); hız, yol ve zemin fark etmez.
+    const full = (c.drift * c.v) / DRIFT_RADIUS;
+    c.turn = ramp ? c.turn + (full - c.turn) * ramp : full;
+    c.psi = c.beta = c.beta + c.turn * dt;
   } else {
     const sp = Math.abs(c.v);
     let omega = c.steer * TURN * Math.min(1, sp / 7) * (1 - STEER_FADE * Math.min(1, sp / MAX_SPEED)) * Math.sign(c.v || 1);
@@ -433,6 +451,8 @@ export function stepCar(main: Track, c: Car, dt: number, o: StepOpts) {
       c.v -= Math.sign(c.v) * slip * Math.abs(c.v) * (ice ? ICE_SLIP_LOSS : 0.7) * dt;
     }
   }
+
+  c.turn = angDiff(beta0, c.beta) / dt;
 
   // Hareket (pist koordinatında).
   const denom = Math.max(0.35, 1 - k * c.d);

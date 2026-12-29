@@ -41,9 +41,11 @@ export interface SelectState {
   standalone: boolean;
   /** null: bot kutusu yok (doğrudan açılış). */
   bots: { on: boolean; n: number } | null;
-  /** Odaktaki öğe: 'mode' | 'track' | 'bots' | 'start'. */
+  /** Odaktaki öğe: 'mode' | 'track' | 'bots' | 'drift' | 'start'. */
   focus: string;
   cup: { on: boolean; races: number };
+  /** null: kutu yok (deneme modu dışında). DRIFT_FREN_SECIMI */
+  driftBrake: boolean | null;
 }
 
 const el = <T extends Element>(root: Element, sel: string) => root.querySelector(sel) as T;
@@ -58,7 +60,7 @@ export class SelectScreen {
     void ready.then(() => root.classList.remove('wait'));
   }
 
-  private build(tracks: SelectState['tracks']) {
+  private build(tracks: SelectState['tracks'], drift: boolean) {
     // Görseli olmayan pist (deneme) düz zeminli kartla görünür (src'siz img çerçeve çizer; arka planda sıra
     // bozulmasın diye boş öğe).
     const img = (url: string | undefined, none = '') => (url ? `<img alt="" src="${url}">` : none);
@@ -78,6 +80,7 @@ export class SelectScreen {
         <div class="bar">
           <div class="o mode"><span class="k">Mod</span><span class="v"></span></div>
           <div class="o bots"><span class="k">Botlar</span><span class="v"></span></div>
+          ${drift ? '<div class="o drift"><span class="k">Driftte fren</span><span class="v"></span></div>' : ''}
           <div class="go">BAŞLA</div>
         </div>
         <div class="pls"></div>
@@ -92,7 +95,7 @@ export class SelectScreen {
   }
 
   show(s: SelectState) {
-    if (this.cards.length !== s.tracks.length) this.build(s.tracks);
+    if (this.cards.length !== s.tracks.length) this.build(s.tracks, s.driftBrake != null);
     this.root.classList.remove('hidden');
 
     const cup = s.cup.on;
@@ -119,6 +122,11 @@ export class SelectScreen {
     bots.classList.toggle('hidden', !s.bots);
     bots.classList.toggle('focus', s.focus === 'bots');
     if (s.bots) el(bots, '.v').textContent = !s.bots.on ? 'Kapalı' : s.bots.n ? `Açık · ${s.bots.n} bot` : 'Yer yok';
+    if (s.driftBrake != null) {
+      const drift = el(this.root, '.o.drift');
+      el(drift, '.v').textContent = s.driftBrake ? 'Açık' : 'Kapalı';
+      drift.classList.toggle('focus', s.focus === 'drift');
+    }
     el(this.root, '.go').classList.toggle('focus', s.focus === 'start');
 
     const key = JSON.stringify(s.players.map((p) => [p.name, p.color]));

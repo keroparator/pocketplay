@@ -1,5 +1,4 @@
-// Bot sürücü: pist çizgisini ileriden hedefler, keskin virajda drift eder (insanla aynı kural: yön + B tıkı; drift
-// boost vermez, yalnız viraj aracı), boşluk öncesi asla frenlemez, öndekinin rüzgâr tünelini kullanır, eşyalarını
+// Bot sürücü: pist çizgisini ileriden hedefler, keskin virajda drift eder (insanla aynı kural: yön + B tıkı), boşluk öncesi asla frenlemez, öndekinin rüzgâr tünelini kullanır, eşyalarını
 // mantıklı anlarda kullanır (zıplatan kutuyu arkasında yakın rakip varken bırakır). Zemin: hız şeridine yönelir, çamurdan
 // (yolun tamamını kaplamıyorsa) kaçar, buzda daha erken yavaşlar. Kestirme: her tur yazı tura ile girer ya da girmez.
 import { MAX_SPEED, msOf, sDelta, type Car } from './physics';
@@ -7,8 +6,7 @@ import type { Rockets } from './items';
 import type { Spring } from './trap';
 import type { Track } from './track';
 import {
-  BOT_DRIFT_END_V, BOT_DRIFT_EVERY, BOT_DRIFT_K, BOT_DRIFT_MAX, BOT_DRIFT_START_V, BOT_LAT_ACC, BOT_PAD_LOOK, BOT_SHORTCUT_P, BOT_SPRING_LOOK,
-  DRAFT_MAX, DRAFT_MIN, DRIFT_B_EARLY, DRIFT_STEER_IN,
+  BOT_DRIFT_K, BOT_DRIFT_START_V, BOT_LAT_ACC, BOT_PAD_LOOK, BOT_SHORTCUT_P, BOT_SPRING_LOOK, DRAFT_MAX, DRAFT_MIN, DRIFT_STEER_IN,
 } from './tuning';
 import { angDiff, clamp } from './util';
 
@@ -100,40 +98,24 @@ export function botThink(main: Track, c: Car, cars: Car[], rockets: Rockets, spr
   for (let o = 5; o <= 10 + c.v * 1.1; o += 5) kmax = Math.max(kmax, Math.abs(track.at(c.s + o).k));
   const safe = (Math.sqrt(BOT_LAT_ACC / Math.max(kmax, 1e-4)) + 4) * (c.ground === 'ice' ? 0.85 : 1);
   const slow = !gapAhead && c.v > safe && c.v > 16;
-  // Keskin virajda drift (insanla aynı kural, physics.ts): virajın tarafına yön + B tıkı başlatır, B hemen bırakılır
-  // (yeniden basmak drifti bitirir). Viraj bitince ya da hız BOT_DRIFT_END_V'nin altına inince bir adım ters yöne
-  // dokunup çıkar (yönü bırakmak DRIFT_LIFT kadar gecikir; en fazla BOT_DRIFT_MAX sn); viraja göre çok hızlıysa
-  // B'ye yeniden basar (drift biter, düz fren).
-  let kNear = 0, kSign = 0;
-  for (let o = 0; o <= 20; o += 5) {
-    const kk = track.at(c.s + o).k;
-    if (Math.abs(kk) > kNear) {
-      kNear = Math.abs(kk);
-      kSign = Math.sign(kk);
-    }
-  }
-  c.driftCd = Math.max(0, c.driftCd - dt);
-  if (c.drift) {
-    const keep = !toCut && !gapAhead && kNear > BOT_DRIFT_K * 0.4 && kSign === c.driftDir && c.v > BOT_DRIFT_END_V && c.driftT < BOT_DRIFT_MAX;
-    c.driftCd = BOT_DRIFT_EVERY;
-    if (!keep) {
-      c.inS = -c.driftDir * (DRIFT_STEER_IN + 0.02);
-      c.inB = false;
-    } else if (c.v > safe * 1.2) {
-      c.inB = true;
-      // Ters yönle birlikte basılan B yeni drift başlatırdı; bot burada yalnız frenlemek istiyor.
-      c.inS = clamp(c.inS, -DRIFT_STEER_IN + 0.02, DRIFT_STEER_IN - 0.02);
-    } else {
-      c.inB = false;
-      c.inS = c.driftDir * Math.max(c.inS * c.driftDir, DRIFT_STEER_IN + 0.02);
-    }
-  } else if (!toCut && !gapAhead && kNear > BOT_DRIFT_K && c.v > BOT_DRIFT_START_V && c.driftCd <= 0 && !c.prevB) {
-    c.inS = kSign * Math.max(c.inS * kSign, DRIFT_STEER_IN + 0.1);
-    c.inB = true;
+  // Keskin virajda drift: viraj sürdükçe, araç içe fazla dönmeden ve iç kenara yaklaşmadan; sonra yönü bırakır.
+  // Başlamak için viraj daha ileride de sürmeli (yoksa drift aç-kapa yapar).
+  const kk = track.at(c.s + 4).k;
+  const dir = Math.sign(kk);
+  const fits = c.drift
+    ? c.beta * dir < 0.35 && c.d * dir < track.hw - 2
+    : c.v > BOT_DRIFT_START_V && track.at(c.s + 10).k * dir > BOT_DRIFT_K && c.beta * dir < 0.2 && c.d * dir < track.hw - 3;
+  const drift = !toCut && !gapAhead && Math.abs(kk) > BOT_DRIFT_K && fits;
+  if (drift && (!c.drift || c.drift === dir)) {
+    c.inS = dir;
+    c.inB = !c.drift && !c.prevB;
+  } else if (c.drift) {
+    c.inS = 0;
+    c.inB = false;
   } else {
     c.inB = slow && !toCut;
-    // Fren basışı drift başlatmasın: basışta ve DRIFT_B_EARLY boyunca (B bırakılsa da) direksiyon eşiğin altında.
-    if ((c.inB && !c.prevB) || c.bAge <= DRIFT_B_EARLY) c.inS = clamp(c.inS, -DRIFT_STEER_IN + 0.02, DRIFT_STEER_IN - 0.02);
+    // Fren basışı drift başlatmasın: basış anında direksiyon eşiğin altında.
+    if (c.inB && !c.prevB) c.inS = clamp(c.inS, -DRIFT_STEER_IN, DRIFT_STEER_IN);
   }
   if (c.v < 4 && Math.abs(err) > 1.2) c.inB = false;
 

@@ -32,7 +32,7 @@ const MUSIC_MENU = 0.25;
 const BOT_GAIN = 0.55;
 const ENGINE_MIN = 0.16;
 const ENGINE_MAX = 0.42;
-const SKID_MAX = 0.32;
+const SKID_MAX = 0.5;
 const SURFACE_MAX = 0.4;
 
 const RACING = new Set(['intro', 'countdown', 'race']);
@@ -123,7 +123,7 @@ export function createRaceAudio(sdk: ScreenGame, view: () => AudioView) {
       const on = racing && moving > 0;
       engine.level(on ? ENGINE_MIN + (ENGINE_MAX - ENGINE_MIN) * n : 0, 0.12);
       engine.rate(0.7 + 1.6 * n, 0.15);
-      skid.level(on && v.phase === 'race' ? Math.min(1, skidW / 1.5) * SKID_MAX : 0, 0.05);
+      skid.level(on && v.phase === 'race' ? Math.min(1, skidW) * SKID_MAX : 0, 0.05);
       skid.rate(0.9 + 0.25 * n);
       mud.level(on ? surfaces.mud * SURFACE_MAX : 0, 0.1);
       ice.level(on ? surfaces.ice * SURFACE_MAX : 0, 0.1);

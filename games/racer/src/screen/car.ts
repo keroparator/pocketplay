@@ -343,7 +343,7 @@ export function carModel(color: string) {
 
 // ------------------------------------------------------------------ lastik izi
 
-const SKID_MAX = 1400;
+const SKID_MAX = 2400;
 const SKID_LIFE = 9;
 const SKID_W = 0.34;
 
@@ -388,7 +388,7 @@ class Skids {
         uniform vec3 ink; varying float vA;
         #include <fog_pars_fragment>
         void main(){
-          gl_FragColor = vec4(ink, 0.36 * vA);
+          gl_FragColor = vec4(ink, 0.55 * vA);
           #include <colorspace_fragment>
           #include <fog_fragment>
         }`,
@@ -410,10 +410,10 @@ class Skids {
   }
 
   /** prev → p parçası; edge önceki parçanın uç kenarı (dikiş görünmesin), güncellenir. */
-  add(prev: THREE.Vector3, p: THREE.Vector3, t: number, edge: Float32Array) {
+  add(prev: THREE.Vector3, p: THREE.Vector3, t: number, edge: Float32Array, w = SKID_W) {
     const dx = p.x - prev.x, dz = p.z - prev.z;
     const L = Math.hypot(dx, dz) || 1;
-    const nx = (-dz / L) * SKID_W * 0.5, nz = (dx / L) * SKID_W * 0.5;
+    const nx = (-dz / L) * w * 0.5, nz = (dx / L) * w * 0.5;
     const i = this.next;
     const o = i * 12;
     if (edge[6] === 1) this.pos.set(edge.subarray(0, 6), o);
@@ -950,7 +950,7 @@ export class CarView {
         continue;
       }
       if (prev.distanceToSquared(p) < 0.5) continue;
-      fleet.skids.add(prev, p, time, this.skidEdge[j]);
+      fleet.skids.add(prev, p, time, this.skidEdge[j], c.drift ? SKID_W * 2 : SKID_W);
       prev.copy(p);
     }
   }

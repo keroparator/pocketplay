@@ -14,7 +14,7 @@ import { runKahvehane } from './kahvehane.mjs';
 import { runNames } from './names.mjs';
 import { runPad } from './pad.mjs';
 import { runPlatform } from './platform.mjs';
-import { runCup, runDriftArc, runDriftMouth, runKeyboard, runMech, runRace, runZones } from './race.mjs';
+import { runCup, runDrift, runKeyboard, runMech, runRace, runZones } from './race.mjs';
 import { runSettings } from './settings.mjs';
 import { runWater, runWaterRules } from './water.mjs';
 
@@ -72,8 +72,7 @@ try {
     for (const t of tracks) for (const n of cars) await runRace(browser, server.base, { cars: n, track: t });
     await runZones(browser, server.base, tracks[0]);
     await runMech(browser, server.base, 'forest');
-    await runDriftArc(browser, server.base);
-    await runDriftMouth(browser, server.base);
+    await runDrift(browser, server.base);
   }
   if (only.has('rules')) await runWaterRules(browser, server.base);
   if (only.has('water')) await runWater(browser, server.base);

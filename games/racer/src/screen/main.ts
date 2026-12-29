@@ -14,9 +14,8 @@ import { snow } from './tracks/snow';
 import { proving } from './tracks/proving';
 import { buildWorld, type World } from './world';
 import * as TUNING from './tuning';
-import { DRIFT_PRESETS } from './tuning';
 import {
-  BOOST_SPEED, collideCars, createCar, giveBoost, LAPS, MAX_SPEED, mech, placeCar, resetMech, RESPAWN_V, SHIELD_TIME, springLaunch, drifting, STEP, stepCar, stepDraft, STUN_TIME, unsafeAt,
+  BOOST_SPEED, collideCars, createCar, giveBoost, LAPS, MAX_SPEED, mech, placeCar, resetMech, RESPAWN_V, SHIELD_TIME, springLaunch, STEP, stepCar, stepDraft, STUN_TIME, unsafeAt,
   type Car, type PhysEvent,
 } from './physics';
 import { ItemBoxes, itemBand, pickItem, Rockets, rollItem } from './items';
@@ -41,7 +40,7 @@ const params = new URLSearchParams(location.search);
 const sdk = connectScreen();
 /** Grafik kalitesi: platform ayarı (SDK), doğrudan açılışta ?quality=low. Oyun içinde değişirse uygulanır. */
 let Q: Quality = qualityProfile(sdk.settings().quality);
-/** Deneme modu (`?test=1`; platform bunu ana ekran adresinden geçirir): deneme pisti ve drift ayarı. */
+/** Deneme modu (`?test=1`; platform bunu ana ekran adresinden geçirir): deneme pisti. */
 const TEST = params.get('test') === '1';
 /** Yarış pistleri (menü sırası): şehir, orman, karlı (Paket 9). Kupa yalnız bunlardan, yarış sayısı min(3, pist sayısı). */
 const RACE_DEFS: TrackDef[] = [city, forest, snow];
@@ -245,7 +244,6 @@ function refreshSelect() {
     sdk.standalone ? null : { on: fillBots, n: botList().length },
     menu.row,
     { on: mode === 'cup', races: cupRaceCount(RACE_DEFS.length) },
-    TEST ? DRIFT_PRESETS[drifting.preset].label : null,
   );
 }
 
@@ -714,7 +712,6 @@ sdk.onPlayers((list) => {
 const menu = createMenu({
   phase: () => phase,
   hasBots: !sdk.standalone,
-  hasDrift: TEST,
   cup: () => mode === 'cup',
   toggleMode() {
     mode = mode === 'cup' ? 'single' : 'cup';
@@ -727,10 +724,6 @@ const menu = createMenu({
   },
   toggleBots() {
     fillBots = !fillBots;
-    refreshSelect();
-  },
-  nextDrift() {
-    drifting.preset = (drifting.preset + 1) % DRIFT_PRESETS.length;
     refreshSelect();
   },
   start: () => startRace(),
@@ -748,7 +741,7 @@ const pads = createPads(sdk, {
   skipIntro: () => skipIntro(),
 });
 // Ses (Paket 7): olaylar events.ts'ten, sürekli sesler her karede oyun durumundan (audio.ts).
-const sfx = createRaceAudio(sdk, () => ({ phase, paused, cars, menuKey: `${sel}|${menu.row}|${fillBots}|${drifting.preset}` }));
+const sfx = createRaceAudio(sdk, () => ({ phase, paused, cars, menuKey: `${sel}|${menu.row}|${fillBots}` }));
 
 // Grafik kalitesi oyun içindeyken değişirse yeniden yüklemeden uygula (otomatik geçiş yok).
 sdk.onSettings((s, prev) => {
@@ -894,9 +887,6 @@ requestAnimationFrame(frame);
     trackIds: DEFS.map((d) => d.info.id),
     cupNext: () => cupNext(),
     get fillBots() { return fillBots; },
-    /** Drift ayarı (DRIFT_PRESETS sırası: 0 yumuşak, 1 orta, 2 keskin). */
-    get driftPreset() { return drifting.preset; },
-    set driftPreset(v: number) { drifting.preset = v; refreshSelect(); },
     get menuRow() { return menu.row; },
     get cars() { return cars; },
     get track() { return cur.track; },

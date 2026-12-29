@@ -14,48 +14,20 @@ export const BOOST_TIME = 2.5;
 /** Boost sırasında hedef hıza çıkış ivmesi (m/s²); önceki turbo ile aynı. */
 export const BOOST_ACCEL = 28.6;
 
-// ---------------------------------------------------------------- drift (yön + B; D1–D5)
-// Yön (← ya da →) basılıyken B'ye dokunmak drifti başlatır; B bırakılınca sürer. B yönden en çok
-// DRIFT_B_EARLY sn önce basılmışsa da drift başlar (o arada frenin aldığı hız geri verilir); daha uzun
-// süredir basılı B'ye yön eklemek frendir. Biter: yön DRIFT_LIFT sn'den uzun bırakılınca, ters yöne
-// basılınca, driftte B'ye yeniden basılınca (araç B basılı kaldıkça frenler; o basışın DRIFT_B_EARLY'si içinde
-// ters yön de varsa yeni yönde drift başlar) ya da hız
-// DRIFT_KEEP_SPEED'in altına inince. Drift boost vermez (D6); kazancı virajı daha hızlı dönmek.
-/** Drift bu hızın üstünde başlar (m/s; 16 → 12, D5). */
+// ---------------------------------------------------------------- drift (yön + B)
+// Yön basılıyken B'ye dokunmak başlatır (B bırakılınca sürer); yön bırakılınca ya da B'ye yeniden basılınca
+// biter. Driftte gidiş yönü sabit yarıçaplı bir çember çizer: yol ve viraj algılanmaz, yardım yok. Hız
+// normal gazdaki gibi; boost vermez. Virajlar bu çemberin dilimi olursa doğru yerden giren ortada kalır.
+export const DRIFT_RADIUS = 22;
+/** Drift bu hızın üstünde başlar (m/s). */
 export const DRIFT_MIN_SPEED = 12;
-/** Hız bunun altına düşerse drift biter (9 → 5, D5). */
-export const DRIFT_KEEP_SPEED = 5;
 /** Direksiyon girdisi bu mutlak değerin üstündeyse "yön basılı" sayılır (kumanda ±1 yollar, bot ara değer). */
 export const DRIFT_STEER_IN = 0.3;
-/** B yönden bu kadar sn önce basılmışsa da drift başlar (parmaklar aynı anda inmeyebilir). */
-export const DRIFT_B_EARLY = 0.15;
-/** Yön bu kadar sn'ye kadar kesilirse drift bitmez (parmak kayması). */
-export const DRIFT_LIFT = 0.12;
-/** Driftte motor gücünün kalan oranı. */
-export const DRIFT_ENGINE = 0.5;
-/** Kaymadan gelen hız kaybı çarpanı; normal sürüşte 0.7. */
-export const DRIFT_SLIP_LOSS = 0.12;
-/** Driftte dönüş keskinliği ve tutunma (normal tutunma 9). */
-export const DRIFT_TURN = 2.0;
-export const DRIFT_GRIP = 6.5;
-/**
- * Drift dönüşü yolun eğriliğiyle sınırlıdır (yön tutulunca iç duvara girmesin): en fazla, virajı izleyen dönüş
- * hızının `line` katı. Normal oyun DRIFT_DEFAULT'u kullanır; diğerleri yalnız deneme modunda (`?test=1`)
- * menüden seçilir.
- */
-export const DRIFT_PRESETS = [
-  { label: 'Yumuşak', line: 0.85 },
-  { label: 'Orta', line: 1.0 },
-  { label: 'Keskin', line: 1.2 },
-] as const;
-export const DRIFT_DEFAULT = 1;
-/** Sınır bu dönüş hızının (rad/s) altına inmez (düzlükte drift hafif döner). */
-export const DRIFT_TURN_FLOOR = 0.35;
-/** Hız yönü viraj içine sapmışsa sınır kısılır, dışa sapmışsa açılır (rad/s, radyan başına). */
-export const DRIFT_LINE_PULL = 4;
+/** Driftte gövdenin viraj içine dönüklüğü (rad, ~30°; yalnız görünüm). */
+export const DRIFT_LEAN = 0.52;
 
 // ---------------------------------------------------------------- direksiyon
-/** Yüksek hızda direksiyonun ağırlaşması: tam hızda dönüş `1 - STEER_FADE` katına iner (drift de buna çarpılır). */
+/** Yüksek hızda direksiyonun ağırlaşması: tam hızda dönüş `1 - STEER_FADE` katına iner (drift etkilenmez). */
 export const STEER_FADE = 0.5;
 
 // ---------------------------------------------------------------- rüzgâr tüneli
@@ -111,23 +83,11 @@ export const SPRING_STUN = 1.3;
 export const IMMUNE_TIME = 1;
 
 // ---------------------------------------------------------------- botlar
-/** Bu eğriliğin (1/m; yarıçap < 33 m) üstündeki keskin virajda bot drift eder (drift boost vermez; yalnız viraj
- *  aracı). 0,02'de botlar zamanın ~%20'sinde drift ediyordu, bu yüzden yalnız en keskin virajlarda. Tahmin. */
-export const BOT_DRIFT_K = 0.03;
-/** Bot drifte ancak bu hızın üstünde başlar; driftte hız BOT_DRIFT_END_V'nin altına inince yönü bırakıp çıkar
- *  (eski driftte uzun viraj botu yavaşlatıp gruptan koparıyordu; art arda geri getirme). Tahmin. */
+/** Bu eğriliğin (1/m; yarıçap < 35 m) üstündeki virajda ve bu hızın üstünde bot drift eder. */
+export const BOT_DRIFT_K = 1 / 35;
 export const BOT_DRIFT_START_V = 20;
-export const BOT_DRIFT_END_V = 15;
-/** Bot viraj güvenli hızı √(BOT_LAT_ACC / k) + 4 (m/s); MAX_SPEED 27 iken 16. 20'den 19'a: viraj
- *  sınırlı driftle botların duvarda süresi artmasın (BOT_DRIFT_MAX ile birlikte ölçüldü, 30 Aralık). */
+/** Bot viraj güvenli hızı √(BOT_LAT_ACC / k) + 4 (m/s); MAX_SPEED 27 iken 16. */
 export const BOT_LAT_ACC = 19;
-/** Bot drifti en fazla bu kadar sürer (sn), sonra yönü bırakıp çıkar. Eski driftte sınırsızken botlar
- *  zamanın ~%25'inde drift edip duvara sürtüyordu (tur ~3 sn yavaş). Viraj sınırlı driftte 0,8 (30 Aralık ölçümü:
- *  0,7'de orman, 0,9'da kar pistinde duvarda süre artıyordu). */
-export const BOT_DRIFT_MAX = 0.8;
-/** Drift bittikten sonra yenisine bu kadar sn başlamaz (S virajda aç-kapa olmasın, drift sesi sürekli çalmasın).
- *  Ölçüm (8 bot, üç pist, 15 Aralık): botlar zamanın ~%7–12'sinde drift ediyor (önceki boostlu düzende ~%10). Tahmin. */
-export const BOT_DRIFT_EVERY = 3;
 
 // ---------------------------------------------------------------- zemin bölgeleri (Paket 9; track.ts `Zone`)
 // Hız şeridi ayrı sabit almaz: girişte bir kez standart boost (`giveBoost(c, 'pad')`).

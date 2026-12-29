@@ -10,7 +10,7 @@ export async function runRace(browser, base, { cars = 8, track = 'forest' } = {}
   const errors = [];
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   watchErrors(page, 'yarış', errors);
-  await page.goto(`${base}/games/racer/screen.html?auto=1&humans=0&bots=${cars}&track=${track}`);
+  await page.goto(`${base}/games/racer/screen.html?${track === 'test' ? 'test=1&' : ''}auto=1&humans=0&bots=${cars}&track=${track}`);
   await waitFor(() => page.evaluate(() => ['intro', 'countdown', 'race'].includes(window.__racer?.phase)), 'yarış açılışı', 30_000);
   check((await page.evaluate(() => window.__racer.cars.length)) === cars, `${cars} araç gridde`);
   await page.evaluate(() => (window.__racer.paused = true));
@@ -121,11 +121,11 @@ export async function runZones(browser, base, track = 'city') {
 }
 
 /**
- * Drift viraj sınırı: deneme pistinin iki U dönüşünde (26 ve 45 m) yön tutularak drift yapan araç iç duvara
- * değmez. Üç ayar yolun ortasından, normal ayar (Orta) ayrıca iki yandan girer.
+ * Drift (deneme pisti): sabit yarıçaplı çember, yolun ortasından giren viraj sonunda ortada, erken/geç giren
+ * duvarda; başlatma ve bitirme kuralları. Girdi `__racer.drive` ile zorlanır.
  */
-export async function runDriftArc(browser, base) {
-  log('\n[drift] U dönüşlerinde yön tutulu drift · deneme pisti');
+export async function runDrift(browser, base) {
+  log('\n[drift] sabit çember, virajlar ve kurallar · deneme pisti');
   const errors = [];
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   watchErrors(page, 'drift', errors);
@@ -135,105 +135,131 @@ export async function runDriftArc(browser, base) {
     const R = window.__racer;
     R.paused = true;
     while (R.phase !== 'race') R.simulate(0.1);
-    const a = R.cars[0], t = R.track;
+    const a = R.cars[0], t = R.track, radius = R.tuning.DRIFT_RADIUS;
     a.itemT = 1e9;
-    // Uzun keskin bölümler = U dönüşleri.
+    const drive = (s, b, sec = 1 / 120) => {
+      R.drive(a.id, { s, b });
+      R.simulate(sec);
+    };
+    // Aracı (s, d) noktasına düz bakar halde koy.
+    const put = (s, d, v) => {
+      drive(0, false, 0.5);
+      s = t.wrap(s);
+      Object.assign(a, { br: -1, s, d, dist: s + t.L, psi: 0, beta: 0, lean: 0, steer: 0, v, y: t.roadY(s, d), vy: 0, air: false, stun: 0, scrape: 0, turbo: 0, boostMul: 1, item: null });
+    };
+    const heading = () => t.heading(a.s) + a.beta;
+    const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
+
+    // Yaylar (|k| yarı eşiğin üstü, aynı yön) ve en uzun düzlük.
     const arcs = [];
-    for (let s = 0, s0 = null; s < t.L; s++) {
-      const on = Math.abs(t.at(s).k) > 1 / 60;
-      if (on && s0 == null) s0 = s;
-      if (!on && s0 != null) {
-        if (s - s0 > 70) arcs.push({ s0, s1: s, dir: Math.sign(t.at((s0 + s) / 2).k) });
-        s0 = null;
-      }
+    let arc = null, run = 0, straight = { len: 0, s: 0 };
+    for (let s = 0; s < t.L; s += 0.25) {
+      const k = t.at(s).k;
+      const dir = Math.abs(k) > 0.5 / radius ? Math.sign(k) : 0;
+      if (arc && arc.dir !== dir) arc = (arcs.push({ ...arc, s1: s }), null);
+      if (!arc && dir) arc = { s0: s, dir };
+      run = Math.abs(k) < 0.002 ? run + 0.25 : 0;
+      if (run > straight.len) straight = { len: run, s: s - run };
     }
-    const runs = [];
-    for (const [preset, d] of [[0, 0], [1, 0], [2, 0], [1, -4], [1, 4]]) {
-      for (const { s0, s1, dir } of arcs) {
-        R.driftPreset = preset;
-        R.drive(a.id, { s: 0, b: false });
-        R.simulate(1 / 60);
-        Object.assign(a, { br: -1, s: s0, d, dist: s0 + t.L, psi: 0, beta: 0, steer: 0, v: 31.5, y: t.roadY(s0, d), vy: 0, air: false, stun: 0, item: null });
-        R.drive(a.id, { s: dir, b: true });
-        R.simulate(1 / 60);
-        R.drive(a.id, { s: dir, b: false });
-        let inner = -99;
-        for (let i = 0; i < 600 && a.s < s1; i++) {
-          R.simulate(1 / 60);
-          inner = Math.max(inner, a.d * dir);
-        }
-        runs.push({ preset, d, len: s1 - s0, inner, done: a.s >= s1 && a.drift });
-      }
+
+    // S virajında iki yayın sınırı eğriliğin yön değiştirdiği yer.
+    for (let i = 1; i < arcs.length; i++) {
+      const p = arcs[i - 1], n = arcs[i];
+      if (p.dir !== n.dir && n.s0 - p.s1 < 5) p.s1 = n.s0 = (p.s1 + n.s0) / 2;
     }
-    return { arcs: arcs.length, lim: t.wallD - 0.95, runs };
+
+    // (a) düz yolda çember: yarıçap = alınan yol / dönülen açı.
+    const circles = [15, 24, 31.5].map((v) => {
+      put(straight.s + 2, -7, v);
+      drive(1, true);
+      let len = 0, turn = 0, p = t.world(a.s, a.d, a.pos.clone()), h = heading(), v0 = a.v;
+      while (turn < 1.15 && len < 40) {
+        drive(1, false);
+        const q = t.world(a.s, a.d, a.pos.clone());
+        len += Math.hypot(q.x - p.x, q.z - p.z);
+        turn += wrap(heading() - h);
+        p = q;
+        h = heading();
+      }
+      return { v, radius: len / turn, lost: Math.min(v0, R.tuning.MAX_SPEED * a.skill) - a.v, drift: a.drift };
+    });
+
+    // Virajı yön tutulu driftle dön. Araç virajın başındaki gerçek yönüyle gelir; `off` 0 değilse düz gelip
+    // drifti virajın `off` m ötesinde (eksi: erken) başlatır.
+    const corner = ({ s0, s1, dir }, off, v) => {
+      const mid = (s0 + s1) / 2;
+      const entry = t.heading(mid) - (dir * (mid - s0)) / radius;
+      const s = off ? s0 - 16 : s0;
+      put(s, 0, v);
+      a.psi = a.beta = wrap(entry - t.heading(a.s));
+      const from = a.dist;
+      while (off && a.dist - from < 16 + off) drive(0, false);
+      drive(dir, true);
+      let max = 0, wall = false;
+      for (let i = 0; i < 1200 && a.dist - from < s1 - s; i++) {
+        drive(dir, false);
+        max = Math.max(max, Math.abs(a.d));
+        wall ||= Math.abs(a.d) >= t.wallD - 0.96;
+      }
+      return { s0: Math.round(s0), deg: Math.round(((s1 - s0) / radius) * 57.3), off, v, end: +a.d.toFixed(2), max: +max.toFixed(2), wall };
+    };
+    const middle = arcs.flatMap((c) => [18, 31.5].map((v) => corner(c, 0, v)));
+    // (c) düzlükten gelen: belirgin erken (15 m) ve geç (12 m).
+    const entered = arcs.filter((c) => c.s1 - c.s0 > 1.4 * radius && Math.abs(t.at(c.s0 - 10).k) < 0.002);
+    const wrong = entered.flatMap((c) => [corner(c, -15, 25), corner(c, 12, 25)]);
+
+    // (d) kurallar; her denetim en uzun düzlükte baştan.
+    const fresh = () => put(straight.s + 2, 0, 25);
+    const rules = {};
+    fresh();
+    drive(1, false, 0.1);
+    rules.dirOnly = a.drift === 0;
+    fresh();
+    drive(0, true, 0.1);
+    drive(1, true, 0.1);
+    rules.brakeThenDir = a.drift === 0 && a.v < 22;
+    fresh();
+    const seq = a.boostSeq;
+    drive(1, true);
+    rules.tap = a.drift === 1;
+    drive(1, false, 0.3);
+    rules.holds = a.drift === 1 && a.v >= 25 && a.boostSeq === seq && a.lean > 0.45;
+    const h = heading();
+    drive(0, false);
+    rules.release = a.drift === 0;
+    drive(0, false, 0.3);
+    rules.straightAfter = Math.abs(wrap(heading() - h)) < 0.03;
+    fresh();
+    drive(-1, true);
+    rules.left = a.drift === -1;
+    drive(-1, false, 0.2);
+    const v1 = a.v;
+    drive(-1, true, 0.2);
+    rules.retapBrakes = a.drift === 0 && v1 - a.v > 4;
+    fresh();
+    drive(1, true);
+    drive(1, false, 0.2);
+    drive(-1, false);
+    rules.oppositeEnds = a.drift === 0;
+    drive(-1, true);
+    rules.oppositeTap = a.drift === -1;
+    fresh();
+    drive(1, true);
+    drive(1, false, 0.1);
+    drive(-1, true);
+    rules.swap = a.drift === -1;
+    R.drive(a.id, null);
+    return { arcs: arcs.length, straight: straight.len, circles, middle, wrong, rules };
   });
-  check(r.arcs === 2 && r.runs.every((x) => x.done), 'iki U dönüşü de yön tutulu driftle dönüldü', JSON.stringify(r.runs));
-  const worst = Math.max(...r.runs.map((x) => x.inner));
-  check(worst < r.lim - 0.1, `drift iç duvara değmez (merkezden içe en çok ${worst.toFixed(1)} m, duvar ${r.lim.toFixed(1)} m)`, JSON.stringify(r.runs));
+  const radii = r.circles.map((c) => c.radius);
+  check(r.circles.every((c) => c.drift === 1 && Math.abs(c.radius - 22) < 0.7 && c.lost <= 0), `düz yolda drift 22 m çember (${radii.map((x) => x.toFixed(2)).join(' / ')} m), hız düşmez`, JSON.stringify(r.circles));
+  const worst = Math.max(...r.middle.map((x) => x.max));
+  check(r.arcs === 9 && worst < 1.5, `${r.arcs} virajda ortadan driftle giren yolun ortasında kalır (en büyük sapma ${worst.toFixed(2)} m)`, JSON.stringify(r.middle));
+  check(r.wrong.length > 4 && r.wrong.every((x) => x.wall), `erken (15 m) ya da geç (12 m) giren duvara değer (${r.wrong.filter((x) => x.wall).length}/${r.wrong.length})`, JSON.stringify(r.wrong));
+  const bad = Object.entries(r.rules).filter(([, ok]) => !ok).map(([k]) => k);
+  check(!bad.length, 'drift başlatma/bitirme kuralları', bad.join(', '));
   check(errors.length === 0, 'sayfa hatası yok', errors.slice(0, 5).join(' | '));
   await page.context().close();
-}
-
-/**
- * Kestirme ağızları (şehir, kar; ayrılma ve katılma): ana yolda ağzın önünden drift yönü tutulurken viraj sınırı kalkmaz, dönüş hızı
- * birden sıçramaz (100 ms içindeki artış ölçülür; araç ana yolda ve duvardan uzakken).
- */
-export async function runDriftMouth(browser, base) {
-  for (const track of ['city', 'snow']) {
-    log(`\n[drift] kestirme ağzında yön tutulu drift · ${track}`);
-    const errors = [];
-    const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
-    watchErrors(page, 'drift', errors);
-    await page.goto(`${base}/games/racer/screen.html?test=1&auto=1&humans=0&bots=1&track=${track}&intro=0`);
-    await waitFor(() => page.evaluate(() => ['countdown', 'race'].includes(window.__racer?.phase)), 'yarış açılışı', 30_000);
-    const r = await page.evaluate(() => {
-      const R = window.__racer;
-      R.paused = true;
-      while (R.phase !== 'race') R.simulate(0.1);
-      const a = R.cars[0], t = R.track;
-      a.itemT = 1e9;
-      const open = (s) => t.openSide[t.idx(s)];
-      const runs = [], mouths = [];
-      // Ağız: kestirmenin ucu (sA, sB) çevresinde bariyerin açık olduğu bölümün başı.
-      for (const end of [t.branches[0].sA, t.branches[0].sB]) {
-        let s0 = Math.round(end) - 60;
-        while (!open(s0) && s0 < end + 40) s0++;
-        const dir = open(s0);
-        mouths.push({ s0, dir });
-        for (const preset of [0, 1, 2]) {
-          for (const before of [10, 20, 30]) {
-            R.driftPreset = preset;
-            // Önceki koşunun drifti bitsin.
-            R.drive(a.id, { s: 0, b: false });
-            R.simulate(0.5);
-            const s = s0 - before;
-            Object.assign(a, { br: -1, s, d: 0, dist: s + t.L, psi: 0, beta: 0, steer: 0, v: 27, y: t.roadY(s, 0), vy: 0, air: false, stun: 0, scrape: 0, item: null });
-            R.drive(a.id, { s: dir, b: true });
-            R.simulate(1 / 60);
-            R.drive(a.id, { s: dir, b: false });
-            const om = [];
-            let jump = 0, reached = false;
-            for (let i = 0; i < 150; i++) {
-              const psi = a.psi, at = a.s, k = t.at(at).k;
-              R.simulate(1 / 60);
-              if (a.br >= 0 || !a.drift || Math.abs(a.d) >= t.wallD - 1) break;
-              om.push((dir * (a.psi - psi + k * (a.s - at))) * 60);
-              reached ||= open(a.s) === dir;
-              // İlk 0,3 sn: direksiyon ve drift başlangıcı.
-              if (om.length > 24) jump = Math.max(jump, om.at(-1) - om.at(-7));
-            }
-            runs.push({ s0, preset, before, jump: +jump.toFixed(2), reached });
-          }
-        }
-      }
-      return { mouths, runs };
-    });
-    check(r.mouths.every((m) => m.dir !== 0) && r.runs.every((x) => x.reached), `drift iki ağza da ulaştı (s≈${r.mouths.map((m) => m.s0).join(', ')})`, JSON.stringify(r));
-    const worst = Math.max(...r.runs.map((x) => x.jump));
-    check(worst < 0.8, `ağızda dönüş hızı sıçramaz (100 ms'de en çok ${worst.toFixed(2)} rad/s artış)`, JSON.stringify(r.runs));
-    check(errors.length === 0, 'sayfa hatası yok', errors.slice(0, 5).join(' | '));
-    await page.context().close();
-  }
 }
 
 /** Doğrudan açılış + klavye (klavye → pad durumu): pist seçimi, başlatma, direksiyon/fren, eşya. */
@@ -458,16 +484,13 @@ export async function runCup(browser, base, { cars = 8, shots = false } = {}) {
 }
 
 /**
- * Drift ve zıplatan kutu (15 Aralık 2026, plan.md D1–D6, D10). Girdi `__racer.drive` ile zorlanır (yalnız
- * verilen alanlar; diğerleri bot sürüşü), simülasyon çizimsiz adım adım.
- * - Drift: yön + B tıkı başlatır (B en çok 150 ms önce de olabilir), B bırakılınca sürer, yön 120 ms'den uzun
- *   bırakılınca / ters yöne basınca / B'ye yeniden basınca biter (yeniden basışta düz fren); uzun süre basılı
- *   B'ye sonradan yön eklemek drift değil; drift boost vermez.
+ * Zıplatan kutu (15 Aralık 2026, plan.md D10). Girdi `__racer.drive` ile zorlanır (yalnız verilen alanlar;
+ * diğerleri bot sürüşü), simülasyon çizimsiz adım adım.
  * - Zıplatan kutu: üstünden geçen havalanır ve ≤1,5 sn sersemler, ardından dokunulmaz; kalkan korur (tükenir);
  *   A ile bırakılan kutu arkaya düşer ve bırakanı zıplatmaz.
  */
 export async function runMech(browser, base, track = 'forest') {
-  log(`\n[mekanik] drift girişi ve zıplatan kutu · ${track}`);
+  log(`\n[mekanik] zıplatan kutu · ${track}`);
   const errors = [];
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   watchErrors(page, 'mekanik', errors);
@@ -508,87 +531,8 @@ export async function runMech(browser, base, track = 'forest') {
     };
     const speedUp = () => {
       run({ b: false }, 2.5);
-      return a.v > R.tuning.DRIFT_MIN_SPEED + 2 && !a.drift;
+      return a.v > 14;
     };
-    // Yalnız a yarışta: aldığı her boost hız şeridinden olmalı (şehirde şerit var), driftten değil.
-    const seq0 = a.boostSeq, pad0 = R.mech.boosts.pad;
-    out.ready = speedUp();
-    run({ s: 1, b: false }, 0.1);
-    out.dirOnly = a.drift;
-    run({ s: 1, b: true }, 0.05);
-    out.tapStart = a.drift && a.driftDir === 1;
-    run({ s: 1, b: false }, 0.4);
-    out.holdAfterRelease = a.drift;
-    run({ s: 0, b: false }, 0.08);
-    run({ s: 1, b: false }, 0.05);
-    out.keepOnSlip = a.drift;
-    run({ s: 0, b: false }, 0.2);
-    out.endOnRelease = !a.drift;
-    out.ready2 = speedUp();
-    run({ s: -1, b: true }, 0.05);
-    run({ s: -1, b: false }, 0.2);
-    out.leftStart = a.drift && a.driftDir === -1;
-    run({ s: 1, b: false }, 0.05);
-    out.endOnOpposite = !a.drift;
-    out.ready3 = speedUp();
-    run({ s: 1, b: true }, 0.05);
-    run({ s: 1, b: false }, 0.2);
-    const v1 = a.v;
-    run({ s: 1, b: true }, 0.2);
-    out.endOnRetap = !a.drift;
-    out.retapBrakes = v1 - a.v > 4; // 0,2 sn tam fren ~6,8 m/s; driftte ~0,7
-    out.ready4 = speedUp();
-    run({ s: 0, b: true }, 0.25);
-    run({ s: 1, b: true }, 0.3);
-    out.brakeThenDir = !a.drift;
-    out.ready5 = speedUp();
-    straight();
-    run({ s: 0, b: false }, 0.5);
-    const v0 = a.v;
-    run({ s: 0, b: true }, 0.1);
-    run({ s: 1, b: true }, 0.02);
-    out.earlyB = a.drift && v0 - a.v < 1.5; // frenin aldığı ~3 m/s geri verilir
-    // S virajı: drift sürerken ters yön ve B (aynı adımda, B önce, B sonra) yeni yönde drift başlatır.
-    out.straight = true;
-    const rightDrift = () => {
-      run({ s: 0, b: false }, 0.3);
-      out.straight = straight() && out.straight;
-      run({ s: 0, b: false }, 0.3);
-      run({ s: 1, b: true }, 0.05);
-      run({ s: 1, b: false }, 0.2);
-      return a.drift && a.driftDir === 1;
-    };
-    const left = () => a.drift && a.driftDir === -1;
-    out.chain = rightDrift();
-    run({ s: -1, b: true }, 0.02);
-    out.sameStep = left();
-    out.chain = rightDrift() && out.chain;
-    run({ s: 1, b: true }, 0.05);
-    run({ s: -1, b: true }, 0.02);
-    out.bFirst = left();
-    out.chain = rightDrift() && out.chain;
-    run({ s: -1, b: false }, 0.1);
-    run({ s: -1, b: true }, 0.02);
-    out.bLater = left();
-    out.chain = rightDrift() && out.chain;
-    run({ s: 1, b: true }, 0.25);
-    out.sameDirBrakes = !a.drift;
-    run({ s: -1, b: true }, 0.1);
-    out.longB = !a.drift;
-    // Erken B'yi bırakıp motor toparladıktan sonra gelen yön: geri verme basış anındaki hızı aşmaz.
-    run({ s: 0, b: false }, 0.3);
-    out.straight = straight() && out.straight;
-    run({ s: 0, b: false }, 2);
-    const vTap = a.v;
-    run({ s: 0, b: true }, 0.05);
-    run({ s: 0, b: false }, 0.08);
-    run({ s: 1, b: false }, 0.01);
-    out.overSpeed = a.v - vTap;
-    out.cap = a.drift && out.overSpeed <= 0.1;
-    run({ b: false }, 0.5);
-    out.noBoost = a.boostSeq - seq0 === R.mech.boosts.pad - pad0;
-    out.drifts = R.mech.drifts;
-
     // --- zıplatan kutu: önüne kutu, düz sür.
     speedUp();
     straight();
@@ -636,21 +580,6 @@ export async function runMech(browser, base, track = 'forest') {
     R.drive(a.id, null);
     return out;
   });
-  check(r.ready && r.ready2 && r.ready3 && r.ready4 && r.ready5, 'test aracı drift hızında');
-  check(!r.dirOnly && r.tapStart, 'drift: yön basılıyken B tıkı başlatır (yalnız yön başlatmaz)');
-  check(r.holdAfterRelease, 'drift: B bırakılınca sürer');
-  check(r.keepOnSlip && r.endOnRelease, 'drift: yön kısa kesilince sürer, bırakılınca biter');
-  check(r.leftStart && r.endOnOpposite, 'drift: sola da başlar, ters yöne basınca biter');
-  check(r.endOnRetap && r.retapBrakes, 'drift: B\'ye yeniden basınca biter, B basılıyken düz fren');
-  check(r.brakeThenDir, 'drift: B uzun süre basılıyken yön → fren, drift değil');
-  check(r.earlyB, 'drift: B yönden 0,1 sn önce basılınca da başlar');
-  check(r.straight && r.chain, 'S virajı denetimi: sağ drift kuruldu');
-  check(r.sameStep, 'drift: ters yön ve B aynı adımda → yeni yönde drift');
-  check(r.bFirst, 'drift: B ters yönden 50 ms önce → yeni yönde drift');
-  check(r.bLater, 'drift: B ters yönden 100 ms sonra → yeni yönde drift');
-  check(r.sameDirBrakes && r.longB, 'drift: aynı yönde B → fren; uzun basılı B sonradan ters yönle drift başlatmaz');
-  check(r.cap, `drift: erken B geri vermesi basış anındaki hızı aşmaz (fark ${r.overSpeed.toFixed(2)} m/s)`);
-  check(r.noBoost, 'drift boost vermez', JSON.stringify(r));
   check(r.springHit && r.springH > 1.2 && r.springStun > 0 && r.springStun <= 1.5, `zıplatan kutu: araç havalanır (${r.springH.toFixed(1)} m), sersemleme ≤1,5 sn (${r.springStun.toFixed(2)})`, JSON.stringify(r.springDbg));
   check(r.immune && r.springGone, 'zıplatan kutu: sersemleme sonrası dokunulmazlık, çarpan kutu yok olur');
   check(r.shieldBlock, 'zıplatan kutu: kalkan korur (kalkan tükenir, sersemleme yok)');

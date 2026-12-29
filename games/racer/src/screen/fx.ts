@@ -349,8 +349,17 @@ export class MechFx {
       this.fwd.set(1, 0, 0).applyQuaternion(r.quaternion);
       this.side.set(0, 0, 1).applyQuaternion(r.quaternion);
       const p = r.position;
-      // Drift kıvılcımı: arka tekerlek temasından keskin çizgiler, tek görünüm (drift boost vermez).
+      // Drift: arka tekerleklerden dolgun lastik dumanı ve kıvılcım, drift bitene kadar.
       if (c.drift && !c.air) {
+        const puffs = Math.floor(70 * P.rate * dt + Math.random());
+        for (let k = 0; k < puffs; k++) {
+          const w = REAR_CONTACTS[k % 2];
+          P.emit(
+            p.x + this.fwd.x * w[0] + this.side.x * w[2] + (Math.random() - 0.5) * 0.6, p.y + 0.35, p.z + this.fwd.z * w[0] + this.side.z * w[2] + (Math.random() - 0.5) * 0.6,
+            (Math.random() - 0.5) * 2.4, 0.6 + Math.random(), (Math.random() - 0.5) * 2.4,
+            Math.random() < 0.5 ? 0xf2f2f4 : 0xb4bac6, 0.9 + Math.random() * 0.5, 0.7, { grow: 2.4, drag: 2, alpha: 0.7 },
+          );
+        }
         const n = Math.floor(55 * P.rate * dt + Math.random());
         for (let k = 0; k < n; k++) {
           const w = REAR_CONTACTS[k % 2];
@@ -407,12 +416,11 @@ export class MechFx {
   }
 
   /**
-   * Zemin efektleri: yerdeki hızlı araçların arkasından iki tonlu toz (driftte yoğun), suya
+   * Zemin efektleri: yerdeki hızlı araçların arkasından iki tonlu toz, suya
    * girişte sıçrama. waterAt: dünyanın su yüzeyi sorgusu.
    *
    * Toz küçük, kısa ömürlü ve yere yakın. Asfaltta (biyomun toz rengi gri: düşük doygunluk, kar
-   * kadar açık değil) düz sürüşte toz yok, yalnız driftte seyrek küçük lastik dumanı; toprak ve
-   * karda düz sürüşte de hafif toz. Çamur/buz ayrı.
+   * kadar açık değil) toz yok; toprak ve karda hafif toz. Çamur/buz ayrı (drift dumanı `frame`de).
    */
   surface(dt: number, cars: Car[], root: (c: Car) => THREE.Object3D, dust: number, waterAt: (x: number, z: number) => number | null) {
     const P = this.particles;
@@ -431,12 +439,12 @@ export class MechFx {
       // Çamurda koyu kahve sıçrama, buzda kayarken beyaz kar tozu; ikisi de yoğun.
       const mud = c.ground === 'mud', ice = c.ground === 'ice' && Math.abs(c.beta - c.psi) > 0.12;
       const loose = mud || ice;
-      const rate = loose ? 0.9 : c.drift ? (paved ? 0.25 : 0.6) : paved ? 0 : 0.2;
+      const rate = loose ? 0.9 : paved ? 0 : 0.2;
       if (Math.random() < rate * P.rate * dt * 60) {
         const yaw = Math.atan2(c.pos.z - c.prevPos.z, c.pos.x - c.prevPos.x);
         const col = mud ? (Math.random() < 0.5 ? 0x5a3c22 : 0x7a5634) : ice ? 0xf4fbff : Math.random() < 0.5 ? dust : dark;
-        const big = loose || (c.drift && !paved);
-        P.emit(p.x - Math.cos(yaw) * 1.9 + (Math.random() - 0.5), p.y + 0.18, p.z - Math.sin(yaw) * 1.9 + (Math.random() - 0.5), (Math.random() - 0.5) * 1.6, 0.3 + Math.random() * 0.5, (Math.random() - 0.5) * 1.6, col, big ? 0.7 : 0.45, big ? 0.5 : 0.35, { grow: 1.8, drag: 2, alpha: paved ? 0.4 : 0.55 });
+        const big = loose;
+        P.emit(p.x - Math.cos(yaw) * 1.9 + (Math.random() - 0.5), p.y + 0.18, p.z - Math.sin(yaw) * 1.9 + (Math.random() - 0.5), (Math.random() - 0.5) * 1.6, 0.3 + Math.random() * 0.5, (Math.random() - 0.5) * 1.6, col, big ? 0.7 : 0.45, big ? 0.5 : 0.35, { grow: 1.8, drag: 2, alpha: 0.55 });
       }
     }
   }

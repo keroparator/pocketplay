@@ -92,9 +92,8 @@ export class Hud {
     bots: { on: boolean; n: number } | null = null,
     focus = 'track',
     cup: { on: boolean; races: number } = { on: false, races: 0 },
-    drift: string | null = null,
   ) {
-    this.select.show({ tracks, sel, adminName, players, standalone, bots, focus, cup, drift });
+    this.select.show({ tracks, sel, adminName, players, standalone, bots, focus, cup });
   }
   hideSelect() {
     this.select.hide();

@@ -120,6 +120,122 @@ export async function runZones(browser, base, track = 'city') {
   await page.context().close();
 }
 
+/**
+ * Drift viraj sınırı: deneme pistinin iki U dönüşünde (26 ve 45 m) yön tutularak drift yapan araç iç duvara
+ * değmez. Üç ayar yolun ortasından, normal ayar (Orta) ayrıca iki yandan girer.
+ */
+export async function runDriftArc(browser, base) {
+  log('\n[drift] U dönüşlerinde yön tutulu drift · deneme pisti');
+  const errors = [];
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  watchErrors(page, 'drift', errors);
+  await page.goto(`${base}/games/racer/screen.html?test=1&auto=1&humans=0&bots=1&track=test&intro=0`);
+  await waitFor(() => page.evaluate(() => ['countdown', 'race'].includes(window.__racer?.phase)), 'yarış açılışı', 30_000);
+  const r = await page.evaluate(() => {
+    const R = window.__racer;
+    R.paused = true;
+    while (R.phase !== 'race') R.simulate(0.1);
+    const a = R.cars[0], t = R.track;
+    a.itemT = 1e9;
+    // Uzun keskin bölümler = U dönüşleri.
+    const arcs = [];
+    for (let s = 0, s0 = null; s < t.L; s++) {
+      const on = Math.abs(t.at(s).k) > 1 / 60;
+      if (on && s0 == null) s0 = s;
+      if (!on && s0 != null) {
+        if (s - s0 > 70) arcs.push({ s0, s1: s, dir: Math.sign(t.at((s0 + s) / 2).k) });
+        s0 = null;
+      }
+    }
+    const runs = [];
+    for (const [preset, d] of [[0, 0], [1, 0], [2, 0], [1, -4], [1, 4]]) {
+      for (const { s0, s1, dir } of arcs) {
+        R.driftPreset = preset;
+        R.drive(a.id, { s: 0, b: false });
+        R.simulate(1 / 60);
+        Object.assign(a, { br: -1, s: s0, d, dist: s0 + t.L, psi: 0, beta: 0, steer: 0, v: 31.5, y: t.roadY(s0, d), vy: 0, air: false, stun: 0, item: null });
+        R.drive(a.id, { s: dir, b: true });
+        R.simulate(1 / 60);
+        R.drive(a.id, { s: dir, b: false });
+        let inner = -99;
+        for (let i = 0; i < 600 && a.s < s1; i++) {
+          R.simulate(1 / 60);
+          inner = Math.max(inner, a.d * dir);
+        }
+        runs.push({ preset, d, len: s1 - s0, inner, done: a.s >= s1 && a.drift });
+      }
+    }
+    return { arcs: arcs.length, lim: t.wallD - 0.95, runs };
+  });
+  check(r.arcs === 2 && r.runs.every((x) => x.done), 'iki U dönüşü de yön tutulu driftle dönüldü', JSON.stringify(r.runs));
+  const worst = Math.max(...r.runs.map((x) => x.inner));
+  check(worst < r.lim - 0.1, `drift iç duvara değmez (merkezden içe en çok ${worst.toFixed(1)} m, duvar ${r.lim.toFixed(1)} m)`, JSON.stringify(r.runs));
+  check(errors.length === 0, 'sayfa hatası yok', errors.slice(0, 5).join(' | '));
+  await page.context().close();
+}
+
+/**
+ * Kestirme ağızları (şehir, kar; ayrılma ve katılma): ana yolda ağzın önünden drift yönü tutulurken viraj sınırı kalkmaz, dönüş hızı
+ * birden sıçramaz (100 ms içindeki artış ölçülür; araç ana yolda ve duvardan uzakken).
+ */
+export async function runDriftMouth(browser, base) {
+  for (const track of ['city', 'snow']) {
+    log(`\n[drift] kestirme ağzında yön tutulu drift · ${track}`);
+    const errors = [];
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+    watchErrors(page, 'drift', errors);
+    await page.goto(`${base}/games/racer/screen.html?test=1&auto=1&humans=0&bots=1&track=${track}&intro=0`);
+    await waitFor(() => page.evaluate(() => ['countdown', 'race'].includes(window.__racer?.phase)), 'yarış açılışı', 30_000);
+    const r = await page.evaluate(() => {
+      const R = window.__racer;
+      R.paused = true;
+      while (R.phase !== 'race') R.simulate(0.1);
+      const a = R.cars[0], t = R.track;
+      a.itemT = 1e9;
+      const open = (s) => t.openSide[t.idx(s)];
+      const runs = [], mouths = [];
+      // Ağız: kestirmenin ucu (sA, sB) çevresinde bariyerin açık olduğu bölümün başı.
+      for (const end of [t.branches[0].sA, t.branches[0].sB]) {
+        let s0 = Math.round(end) - 60;
+        while (!open(s0) && s0 < end + 40) s0++;
+        const dir = open(s0);
+        mouths.push({ s0, dir });
+        for (const preset of [0, 1, 2]) {
+          for (const before of [10, 20, 30]) {
+            R.driftPreset = preset;
+            // Önceki koşunun drifti bitsin.
+            R.drive(a.id, { s: 0, b: false });
+            R.simulate(0.5);
+            const s = s0 - before;
+            Object.assign(a, { br: -1, s, d: 0, dist: s + t.L, psi: 0, beta: 0, steer: 0, v: 27, y: t.roadY(s, 0), vy: 0, air: false, stun: 0, scrape: 0, item: null });
+            R.drive(a.id, { s: dir, b: true });
+            R.simulate(1 / 60);
+            R.drive(a.id, { s: dir, b: false });
+            const om = [];
+            let jump = 0, reached = false;
+            for (let i = 0; i < 150; i++) {
+              const psi = a.psi, at = a.s, k = t.at(at).k;
+              R.simulate(1 / 60);
+              if (a.br >= 0 || !a.drift || Math.abs(a.d) >= t.wallD - 1) break;
+              om.push((dir * (a.psi - psi + k * (a.s - at))) * 60);
+              reached ||= open(a.s) === dir;
+              // İlk 0,3 sn: direksiyon ve drift başlangıcı.
+              if (om.length > 24) jump = Math.max(jump, om.at(-1) - om.at(-7));
+            }
+            runs.push({ s0, preset, before, jump: +jump.toFixed(2), reached });
+          }
+        }
+      }
+      return { mouths, runs };
+    });
+    check(r.mouths.every((m) => m.dir !== 0) && r.runs.every((x) => x.reached), `drift iki ağza da ulaştı (s≈${r.mouths.map((m) => m.s0).join(', ')})`, JSON.stringify(r));
+    const worst = Math.max(...r.runs.map((x) => x.jump));
+    check(worst < 0.8, `ağızda dönüş hızı sıçramaz (100 ms'de en çok ${worst.toFixed(2)} rad/s artış)`, JSON.stringify(r.runs));
+    check(errors.length === 0, 'sayfa hatası yok', errors.slice(0, 5).join(' | '));
+    await page.context().close();
+  }
+}
+
 /** Doğrudan açılış + klavye (klavye → pad durumu): pist seçimi, başlatma, direksiyon/fren, eşya. */
 export async function runKeyboard(browser, base) {
   log('\n[klavye] tek başına açılış, klavye ile seçim ve sürüş');
@@ -426,6 +542,8 @@ export async function runMech(browser, base, track = 'forest') {
     run({ s: 1, b: true }, 0.3);
     out.brakeThenDir = !a.drift;
     out.ready5 = speedUp();
+    straight();
+    run({ s: 0, b: false }, 0.5);
     const v0 = a.v;
     run({ s: 0, b: true }, 0.1);
     run({ s: 1, b: true }, 0.02);

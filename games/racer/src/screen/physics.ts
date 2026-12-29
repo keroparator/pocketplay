@@ -8,9 +8,9 @@ import { F_GAP, F_RAMP, type Track, type ZoneKind } from './track';
 import { angDiff, clamp } from './util';
 import {
   BOOST_ACCEL, BOOST_MUL, BOOST_TIME, DRAFT_BOOST_MUL, DRAFT_DECAY, DRAFT_LAT, DRAFT_MAX, DRAFT_MIN, DRAFT_MIN_SPEED, DRAFT_TIME,
-  DRIFT_B_EARLY, DRIFT_ENGINE, DRIFT_GRIP, DRIFT_KEEP_SPEED, DRIFT_LIFT, DRIFT_MIN_SPEED, DRIFT_SLIP_LOSS, DRIFT_STEER_IN, DRIFT_TURN,
+  DRIFT_B_EARLY, DRIFT_DEFAULT, DRIFT_ENGINE, DRIFT_KEEP_SPEED, DRIFT_LIFT, DRIFT_MIN_SPEED, DRIFT_SLIP_LOSS, DRIFT_GRIP, DRIFT_LINE_PULL, DRIFT_PRESETS, DRIFT_STEER_IN, DRIFT_TURN, DRIFT_TURN_FLOOR,
   ICE_ACCEL, ICE_GRIP, ICE_SLIP_LOSS, ICE_TURN, IMMUNE_TIME, MUD_DECEL, MUD_SPEED,
-  SPRING_FLIP, SPRING_KEEP_V, SPRING_SPIN, SPRING_STUN, SPRING_VY, STEER_PRESETS,
+  SPRING_FLIP, SPRING_KEEP_V, SPRING_SPIN, SPRING_STUN, SPRING_VY, STEER_FADE,
 } from './tuning';
 
 export const STEP = 1 / 120;
@@ -31,8 +31,8 @@ export const SHIELD_TIME = 3;
 export const RESPAWN_TIME = 1.5;
 /** Düşen araç yeniden bu hızla konur (m/s). */
 export const RESPAWN_V = 16;
-/** Seçili direksiyon ayarı (STEER_PRESETS sırası); yalnız deneme modunda değişir. */
-export const steering = { preset: 0 };
+/** Seçili drift ayarı (DRIFT_PRESETS sırası); yalnız deneme modunda değişir. */
+export const drifting = { preset: DRIFT_DEFAULT as number };
 
 export interface Car {
   id: string;
@@ -454,7 +454,7 @@ export function stepCar(main: Track, c: Car, dt: number, o: StepOpts) {
 
   // Dönüş.
   const sp = Math.abs(c.v);
-  let omega = c.steer * TURN * Math.min(1, sp / 7) * (1 - STEER_PRESETS[steering.preset].fade * Math.min(1, sp / MAX_SPEED)) * Math.sign(c.v || 1);
+  let omega = c.steer * TURN * Math.min(1, sp / 7) * (1 - STEER_FADE * Math.min(1, sp / MAX_SPEED)) * Math.sign(c.v || 1);
   let grip = 9;
   if (c.air) {
     omega *= 0.4;
@@ -463,6 +463,11 @@ export function stepCar(main: Track, c: Car, dt: number, o: StepOpts) {
     // Drift: daha keskin döner, arka kayar.
     omega *= DRIFT_TURN;
     grip = DRIFT_GRIP;
+    // Viraj sınırı (tuning.ts DRIFT_PRESETS). `k` bulunulan yolun eğriliği (kestirmede kestirmeninki).
+    // Kestirme ağzında da geçerli: sınır orada kalkarsa ana yolda drifti tutan araç içeri savrulup duvara vurur.
+    const kin = Math.max(0, (k / Math.max(0.35, 1 - k * c.d)) * c.driftDir);
+    const max = Math.max(DRIFT_TURN_FLOOR, sp * kin * DRIFT_PRESETS[drifting.preset].line - DRIFT_LINE_PULL * c.beta * c.driftDir);
+    omega = Math.min(omega * c.driftDir, max) * c.driftDir;
   } else if (ice) {
     // Buz: fren olmadan da direksiyon verilen tarafa kayar (yalnız kaygan; boost vermez).
     omega *= ICE_TURN;

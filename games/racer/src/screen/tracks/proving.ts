@@ -48,7 +48,7 @@ function points() {
 }
 
 export const proving: TrackDef = {
-  info: { id: 'test', title: 'Deneme Pisti', sub: 'Drift ve direksiyon denemesi' },
+  info: { id: 'test', title: 'Deneme Pisti', sub: 'Drift denemesi' },
   halfWidth: 7.75,
   points: points(),
   features: [{ kind: 'items', at: 0, off: 20 }],

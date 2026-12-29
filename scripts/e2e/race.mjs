@@ -344,8 +344,9 @@ export async function runCup(browser, base, { cars = 8, shots = false } = {}) {
 /**
  * Drift ve zıplatan kutu (15 Aralık 2026, plan.md D1–D6, D10). Girdi `__racer.drive` ile zorlanır (yalnız
  * verilen alanlar; diğerleri bot sürüşü), simülasyon çizimsiz adım adım.
- * - Drift: yön + B tıkı başlatır, B bırakılınca sürer, yön bırakınca / ters yöne basınca / B'ye yeniden basınca
- *   biter (yeniden basışta düz fren); önce B sonra yön drift değil; drift boost vermez.
+ * - Drift: yön + B tıkı başlatır (B en çok 150 ms önce de olabilir), B bırakılınca sürer, yön 120 ms'den uzun
+ *   bırakılınca / ters yöne basınca / B'ye yeniden basınca biter (yeniden basışta düz fren); uzun süre basılı
+ *   B'ye sonradan yön eklemek drift değil; drift boost vermez.
  * - Zıplatan kutu: üstünden geçen havalanır ve ≤1,5 sn sersemler, ardından dokunulmaz; kalkan korur (tükenir);
  *   A ile bırakılan kutu arkaya düşer ve bırakanı zıplatmaz.
  */
@@ -388,7 +389,10 @@ export async function runMech(browser, base, track = 'forest') {
     out.tapStart = a.drift && a.driftDir === 1;
     run({ s: 1, b: false }, 0.4);
     out.holdAfterRelease = a.drift;
-    run({ s: 0, b: false }, 0.05);
+    run({ s: 0, b: false }, 0.08);
+    run({ s: 1, b: false }, 0.05);
+    out.keepOnSlip = a.drift;
+    run({ s: 0, b: false }, 0.2);
     out.endOnRelease = !a.drift;
     out.ready2 = speedUp();
     run({ s: -1, b: true }, 0.05);
@@ -404,9 +408,14 @@ export async function runMech(browser, base, track = 'forest') {
     out.endOnRetap = !a.drift;
     out.retapBrakes = v1 - a.v > 4; // 0,2 sn tam fren ~6,8 m/s; driftte ~0,7
     out.ready4 = speedUp();
-    run({ s: 0, b: true }, 0.1);
+    run({ s: 0, b: true }, 0.25);
     run({ s: 1, b: true }, 0.3);
     out.brakeThenDir = !a.drift;
+    out.ready5 = speedUp();
+    const v0 = a.v;
+    run({ s: 0, b: true }, 0.1);
+    run({ s: 1, b: true }, 0.02);
+    out.earlyB = a.drift && v0 - a.v < 1.5; // frenin aldığı ~3 m/s geri verilir
     run({ b: false }, 0.5);
     out.noBoost = a.boostSeq - seq0 === R.mech.boosts.pad - pad0;
     out.drifts = R.mech.drifts;
@@ -456,13 +465,14 @@ export async function runMech(browser, base, track = 'forest') {
     R.drive(a.id, null);
     return out;
   });
-  check(r.ready && r.ready2 && r.ready3 && r.ready4, 'test aracı drift hızında');
+  check(r.ready && r.ready2 && r.ready3 && r.ready4 && r.ready5, 'test aracı drift hızında');
   check(!r.dirOnly && r.tapStart, 'drift: yön basılıyken B tıkı başlatır (yalnız yön başlatmaz)');
   check(r.holdAfterRelease, 'drift: B bırakılınca sürer');
-  check(r.endOnRelease, 'drift: yön bırakılınca biter');
+  check(r.keepOnSlip && r.endOnRelease, 'drift: yön kısa kesilince sürer, bırakılınca biter');
   check(r.leftStart && r.endOnOpposite, 'drift: sola da başlar, ters yöne basınca biter');
   check(r.endOnRetap && r.retapBrakes, 'drift: B\'ye yeniden basınca biter, B basılıyken düz fren');
-  check(r.brakeThenDir, 'drift: önce B sonra yön → fren, drift değil');
+  check(r.brakeThenDir, 'drift: B uzun süre basılıyken yön → fren, drift değil');
+  check(r.earlyB, 'drift: B yönden 0,1 sn önce basılınca da başlar');
   check(r.noBoost, 'drift boost vermez', JSON.stringify(r));
   check(r.springHit && r.springH > 1.2 && r.springStun > 0 && r.springStun <= 1.5, `zıplatan kutu: araç havalanır (${r.springH.toFixed(1)} m), sersemleme ≤1,5 sn (${r.springStun.toFixed(2)})`, JSON.stringify(r.springDbg));
   check(r.immune && r.springGone, 'zıplatan kutu: sersemleme sonrası dokunulmazlık, çarpan kutu yok olur');

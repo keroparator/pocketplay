@@ -14,23 +14,40 @@ export const BOOST_TIME = 2.5;
 /** Boost sırasında hedef hıza çıkış ivmesi (m/s²); önceki turbo ile aynı. */
 export const BOOST_ACCEL = 28.6;
 
-// ---------------------------------------------------------------- drift (yön + B tıkı; D1–D5)
-// Yön (← ya da →) basılıyken B'ye basış anı drifti başlatır; B bırakılınca sürer. Biter: yön bırakılınca,
-// ters yöne basılınca, driftte B'ye yeniden basılınca (araç B basılı kaldıkça frenler) ya da hız
-// DRIFT_KEEP_SPEED'in altına inince. Önce B sonra yön: fren. Drift boost vermez (D6).
+// ---------------------------------------------------------------- drift (yön + B; D1–D5)
+// Yön (← ya da →) basılıyken B'ye dokunmak drifti başlatır; B bırakılınca sürer. B yönden en çok
+// DRIFT_B_EARLY sn önce basılmışsa da drift başlar (o arada frenin aldığı hız geri verilir); daha uzun
+// süredir basılı B'ye yön eklemek frendir. Biter: yön DRIFT_LIFT sn'den uzun bırakılınca, ters yöne
+// basılınca, driftte B'ye yeniden basılınca (araç B basılı kaldıkça frenler) ya da hız
+// DRIFT_KEEP_SPEED'in altına inince. Drift boost vermez (D6); kazancı virajı daha hızlı dönmek.
 /** Drift bu hızın üstünde başlar (m/s; 16 → 12, D5). */
 export const DRIFT_MIN_SPEED = 12;
 /** Hız bunun altına düşerse drift biter (9 → 5, D5). */
 export const DRIFT_KEEP_SPEED = 5;
 /** Direksiyon girdisi bu mutlak değerin üstündeyse "yön basılı" sayılır (kumanda ±1 yollar, bot ara değer). */
 export const DRIFT_STEER_IN = 0.3;
-/** Drift sırasında hafif yavaşlama (m/s²; eski plan 3–4). Tam fren 34. */
-export const DRIFT_DECEL = 3.5;
-/** Kaymadan gelen hız kaybı çarpanı; normal sürüşte 0.7. Tahmin. */
-export const DRIFT_SLIP_LOSS = 0.25;
-/** Driftte dönüş keskinliği ve tutunma (eski kodla aynı). */
-export const DRIFT_TURN = 1.45;
-export const DRIFT_GRIP = 2.6;
+/** B yönden bu kadar sn önce basılmışsa da drift başlar (parmaklar aynı anda inmeyebilir). */
+export const DRIFT_B_EARLY = 0.15;
+/** Yön bu kadar sn'ye kadar kesilirse drift bitmez (parmak kayması). */
+export const DRIFT_LIFT = 0.12;
+/** Driftte motor gücünün kalan oranı. */
+export const DRIFT_ENGINE = 0.5;
+/** Kaymadan gelen hız kaybı çarpanı; normal sürüşte 0.7. */
+export const DRIFT_SLIP_LOSS = 0.12;
+/** Driftte dönüş keskinliği ve tutunma (normal tutunma 9). */
+export const DRIFT_TURN = 2.0;
+export const DRIFT_GRIP = 4.5;
+
+// ---------------------------------------------------------------- direksiyon
+/**
+ * Yüksek hızda direksiyonun ağırlaşması: tam hızda dönüş `1 - fade` katına iner (drift de buna çarpılır).
+ * Normal oyunda ilki geçerli; diğerleri yalnız deneme modunda (`?test=1`) menüden seçilir, telefonda denenecek.
+ */
+export const STEER_PRESETS = [
+  { label: 'Bugünkü', fade: 0.33 },
+  { label: 'Yumuşak', fade: 0.5 },
+  { label: 'Önerilen', fade: 0.6 },
+] as const;
 
 // ---------------------------------------------------------------- rüzgâr tüneli
 /** Rakibin bu aralıkta arkasında (pist boyunca, m) ve yanal farkı bundan azsa tünel dolar. */

@@ -116,6 +116,13 @@ export async function runZones(browser, base, track = 'city') {
   });
   check(r.zones.mud > 0 && r.mudV > 0 && r.mudV <= r.mudLim && r.mudV < r.max * 0.8, `çamurda yavaş (en hızlı ${r.mudV.toFixed(1)} m/s, sınır ${r.mudLim.toFixed(1)})`);
   check(r.zones.ice > 0 && r.slide > 0.12, `buzda frensiz kendiliğinden kayma (en büyük kayma açısı ${r.slide.toFixed(2)} rad)`);
+  // Pist geometrisi: kestirme yok, her virajın tepe eğriliği 22 m yarıçap (örnekleme/yumuşatma payı).
+  for (const id of ['city', 'forest', 'snow']) {
+    await page.goto(`${base}/games/racer/screen.html?auto=1&humans=0&bots=1&track=${id}&intro=0`);
+    await waitFor(() => page.evaluate(() => ['countdown', 'race'].includes(window.__racer?.phase)), 'yarış açılışı', 30_000);
+    const g = await page.evaluate(() => { const t = window.__racer.track, peaks = []; for (let s = 0, prev = 0; s < t.L; s++) { const k = t.at(s).k * 22, dir = Math.abs(k) > 0.5 ? Math.sign(k) : 0; if (dir && dir !== prev) peaks.push(0); if (dir) peaks.push(Math.max(peaks.pop(), Math.abs(k))); prev = dir; } return { id: t.def.info.id, branches: t.branches.length, peaks }; });
+    check(g.id === id && !g.branches && g.peaks.length > 0 && g.peaks.every((p) => p > 0.9 && p < 1.1), `${id}: kestirme yok, virajlar 22 m`, JSON.stringify(g));
+  }
   check(errors.length === 0, 'sayfa hatası yok', errors.slice(0, 5).join(' | '));
   await page.context().close();
 }
@@ -520,7 +527,7 @@ export async function runCup(browser, base, { cars = 8, shots = false } = {}) {
  * - Zıplatan kutu: üstünden geçen havalanır ve ≤1,5 sn sersemler, ardından dokunulmaz; kalkan korur (tükenir);
  *   A ile bırakılan kutu arkaya düşer ve bırakanı zıplatmaz.
  */
-export async function runMech(browser, base, track = 'forest') {
+export async function runMech(browser, base, track = 'city') {
   log(`\n[mekanik] zıplatan kutu · ${track}`);
   const errors = [];
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
@@ -566,7 +573,7 @@ export async function runMech(browser, base, track = 'forest') {
     };
     // --- zıplatan kutu: önüne kutu, düz sür.
     speedUp();
-    straight();
+    out.straight = straight();
     a.shield = 0;
     const h0 = R.mech.springs.hit;
     R.springAhead(a.id, 6);
@@ -611,6 +618,7 @@ export async function runMech(browser, base, track = 'forest') {
     R.drive(a.id, null);
     return out;
   });
+  check(r.straight, `zıplatan kutu denemesine yetecek düzlük var (${track})`);
   check(r.springHit && r.springH > 1.2 && r.springStun > 0 && r.springStun <= 1.5, `zıplatan kutu: araç havalanır (${r.springH.toFixed(1)} m), sersemleme ≤1,5 sn (${r.springStun.toFixed(2)})`, JSON.stringify(r.springDbg));
   check(r.immune && r.springGone, 'zıplatan kutu: sersemleme sonrası dokunulmazlık, çarpan kutu yok olur');
   check(r.shieldBlock, 'zıplatan kutu: kalkan korur (kalkan tükenir, sersemleme yok)');

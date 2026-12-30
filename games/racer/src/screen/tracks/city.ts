@@ -1,6 +1,6 @@
-// Liman Şehri: dik açılı sokaklar (drift virajları), uzun bulvar (rüzgâr tüneli), hız şeritleri, şantiye
-// çukuru atlaması, şikan ve sokak arası kestirme (dar ara sokak, ana yolun dolandığı blokun içinden).
-// Binalar örnekli kutular (5 tip, tür başına tek çizim); pencereler tek dokudan, renk örnek başına.
+// Liman Şehri: 22 m yarıçaplı virajlar (layPath), limana dönen uzun 180°, iki ters viraj, tramvay yolu atlaması,
+// iki hız şeridi. Düz zemin. Binalar örnekli kutular (5 tip, tür başına tek çizim); pencereler tek dokudan,
+// renk örnek başına.
 import * as THREE from 'three';
 import type { DecorCtx, Track, TrackDef } from '../track';
 import { blocksView, inChannel, instanced, merge, roundTreeGeo, scatter, tint, type Placement } from '../props';
@@ -8,6 +8,7 @@ import { CITY } from '../env/biomes';
 import { instancedM, lowKeep } from '../env/decor';
 import { toon, toonVC } from '../env/toon';
 import { fbm, rng, smoothstep } from '../util';
+import { layPath, type Part } from './path';
 
 const G = CITY.ground;
 const plazaA = new THREE.Color(G.a);
@@ -29,63 +30,46 @@ const streetAt = (x: number, z: number) => {
 /** Pistin içindeki parklar (ağaçlı, açık yeşil). */
 const parkAt = (x: number, z: number) => fbm(x / 60 + 7, z / 60 - 3) > 0.32;
 
+/** Başlangıçtan itibaren parçalar (yorumdaki sayı `start` indeksi). */
+const PATH: Part[] = [
+  103.11, // 0 başlangıç düzlüğü
+  [90],
+  12.78,
+  [90],
+  70.57,
+  [-180], // 5 göbek
+  63.24, // 6
+  [90],
+  13.35,
+  [90],
+  118.99, // 10 tramvay atlaması
+  [90],
+  57.02, // 12
+  [-90],
+  22.8,
+  [90],
+  13.11,
+  [90],
+  90, // 18 son düzlük
+];
+const { points, start } = layPath(PATH);
+
+/** Göbek: 180°'lik virajın merkezi (yayın iki ucunun ortası). İçine yalnız dükkân konur. */
+const HUB = { x: (points[start[5]][0] + points[start[6]][0]) / 2, z: (points[start[5]][1] + points[start[6]][1]) / 2 };
+/** Göbek ve iki yanındaki düzlüklerin arası. */
+const inHub = (x: number, z: number) => x > HUB.x - 22 && x < HUB.x + 66 && Math.abs(z - HUB.z) < 22;
+
 export const city: TrackDef = {
-  info: { id: 'city', title: 'Liman Şehri', sub: 'Dik virajlar, şantiye atlaması' },
+  info: { id: 'city', title: 'Liman Şehri', sub: 'Sık virajlar, tramvay atlaması' },
   halfWidth: 8,
-  points: [
-    [0, 0, 0], // 0 başlangıç, bulvar (doğu)
-    [90, 0, 0],
-    [170, 0, 0],
-    [200, 0, 0], // 3 sağ viraj (güney)
-    [222, 8, 0],
-    [230, 30, 0],
-    [230, 80, 0], // 6 güney sokak: şantiye atlaması
-    [230, 150, 0],
-    [227, 180, 0], // 8 sağ viraj (batı)
-    [212, 197, 0],
-    [185, 200, 0],
-    [135, 203, 0], // 11 ana yol sola kıvrılıp bloku dolanır; kestirme düz gider
-    [113, 219, 0],
-    [90, 224, 0],
-    [60, 224, 0],
-    [38, 218, 0],
-    [22, 204, 0], // 16 bloğun öbür ucu, yollar birleşir
-    [-8, 200, 0],
-    [-40, 200, 0],
-    [-62, 192, 0], // 19 sağ viraj (kuzey)
-    [-70, 170, 0],
-    [-70, 130, 0], // 21 şikan
-    [-50, 105, 0],
-    [-50, 80, 0],
-    [-70, 55, 0],
-    [-70, 30, 0], // 25 sağ viraj (doğu)
-    [-63, 8, 0],
-    [-42, 0, 0],
-  ],
+  points,
   features: [
-    { kind: 'items', at: 1, off: -30 },
-    { kind: 'speed', at: 1, off: 20, d: -3.5 },
-    { kind: 'speed', at: 2, off: -10, d: 3.5 },
-    { kind: 'speed', at: 5, off: 10, d: 0 },
-    { kind: 'gap', at: 6, off: 18, len: 11, h: 2.1 },
-    { kind: 'items', at: 7, off: -5 },
-    { kind: 'items', at: 18, off: 10 },
-    { kind: 'speed', at: 23, off: 6, d: 0 },
-    { kind: 'ramp', at: 25, off: -2, len: 10, h: 1.6 },
-  ],
-  // Ara sokak: ana yol sola kıvrılıp bloğu dolanırken sağdan düz devam eder. Dar (ana yolun %40'ı), iki
-  // yanda alçak dükkânlar; ortada hafif kıvrım. Kazanç bot hızında ~1–1,5 sn (main.ts ölçümü notes.md'de).
-  shortcuts: [
-    {
-      from: { at: 11, off: -6, d: 5 },
-      to: { at: 16, off: 6, d: 5 },
-      via: [
-        [106, 197.5, 0],
-        [86, 203, 0],
-        [66, 197.5, 0],
-      ],
-      halfWidth: 3,
-    },
+    { kind: 'speed', at: start[0], off: 22, d: 0 },
+    { kind: 'items', at: start[0], off: 56.7 },
+    { kind: 'items', at: start[6], off: 31.6 },
+    { kind: 'gap', at: start[10], off: 53.5, len: 11, h: 2.1, ext: 45 },
+    { kind: 'items', at: start[12], off: 28.5 },
+    { kind: 'speed', at: start[18], off: 30, d: 0 },
   ],
   env: CITY,
 
@@ -108,6 +92,9 @@ export const city: TrackDef = {
 };
 
 // ------------------------------------------------------------------ binalar
+
+/** Yüksek binanın kenarı yol merkezine en az bu kadar uzak (m). */
+const TALL_CLEAR = 30;
 
 /** Bina tipleri: taban × yükseklik (m). Kat 3 m, pencere aralığı 4 m (doku bir kat × bir pencere). */
 const TYPES: [w: number, h: number, d: number][] = [
@@ -172,12 +159,11 @@ function buildings(track: Track, root: THREE.Group, ctx: DecorCtx) {
   const free = (x: number, z: number, w: number, d: number, ry: number, roadPad: number) => {
     const rad = Math.hypot(w, d) / 2;
     for (const q of placed) if (Math.hypot(q.x - x, q.z - z) < (q.rad + rad) * 0.82) return false;
-    // Köşeler ve merkez: yoldan, kestirmeden, ara sokaktan, çukurdan uzak.
+    // Köşeler, kenar ortaları ve merkez: yoldan (komşu kollar dahil), ara sokaktan, çukurdan uzak.
     const c = Math.cos(ry), s = Math.sin(ry);
-    for (const [a, b] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    for (const [a, b] of [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const px = x + (a * w * c + b * d * s) / 2, pz = z + (-a * w * s + b * d * c) / 2;
       if (track.nearest(px, pz).dist < track.wallD + roadPad) return false;
-      if (!track.clearOfBranches(px, pz, roadPad)) return false;
       if (streetAt(px, pz) || inChannel(track, px, pz, 4)) return false;
     }
     placed.push({ x, z, rad });
@@ -193,20 +179,37 @@ function buildings(track: Track, root: THREE.Group, ctx: DecorCtx) {
     per[t].push(m);
     cols[t].push(WALLS[Math.floor(r() * WALLS.length)].clone().multiplyScalar(0.92 + r() * 0.1));
   };
-  // Ön sıra: sokak boyunca iki yanda, cephe yola paralel. İç taraf (virajın içi, pistin içi) alçak.
+  // Yüksek (9 m üstü) bina grup kamerasını kapatır: yalnız bütün taban pistin sınır kutusunun dışında (kolların
+  // arasında değil) ve her yol kolunun merkezine TALL_CLEAR m'den uzaksa.
+  const canBeTall = (t: number, x: number, z: number, ry: number) => {
+    const [w, , d] = TYPES[t];
+    const c = Math.cos(ry), s = Math.sin(ry), b = track.bounds;
+    for (let a = -1; a <= 1; a += 0.5)
+      for (let e = -1; e <= 1; e += 0.5) {
+        // 1.1: `put`taki en büyük ölçek.
+        const px = x + ((a * w * c + e * d * s) / 2) * 1.1, pz = z + ((-a * w * s + e * d * c) / 2) * 1.1;
+        if (px > b.minX && px < b.maxX && pz > b.minZ && pz < b.maxZ) return false;
+        if (track.nearest(px, pz).dist < TALL_CLEAR) return false;
+      }
+    return true;
+  };
+  // Ön sıra: sokak boyunca iki yanda, cephe yola paralel. Hepsi yola yakın olduğundan alçak; göbekte yalnız dükkân.
   for (let s = 0; s < track.L; s += 7 + r() * 6) {
     if (track.wrap(s + 22) < 44) continue; // başlangıç kapısı
     const p = track.at(s);
     for (const side of [-1, 1]) {
-      const inner = side > 0; // saat yönünde pist: sağ = içerisi
-      const t = inner ? (r() < 0.55 ? 1 : r() < 0.6 ? 2 : 0) : r() < 0.3 ? 2 : r() < 0.6 ? 3 : 4;
-      const [w, , d] = TYPES[t];
-      const dist = track.wallD + 3 + d / 2 + r() * 2;
-      const x = p.x - p.tz * dist * side, z = p.z + p.tx * dist * side;
-      const nr = track.nearest(x, z);
-      if (blocksView(track, nr) && TYPES[t][1] > 9) continue;
+      const roll = r();
+      const gap = track.wallD + 3 + r() * 2;
+      const t = roll < 0.35 ? 0 : 1;
+      const place = (t: number) => {
+        const dist = gap + TYPES[t][2] / 2;
+        return [p.x - p.tz * dist * side, p.z + p.tx * dist * side];
+      };
+      const low = inHub(...(place(t) as [number, number])) ? 0 : t;
+      const [x, z] = place(low);
+      const [w, , d] = TYPES[low];
       const ry = -Math.atan2(p.tz, p.tx);
-      if (free(x, z, w, d, ry, 2.5)) put(t, x, z, ry);
+      if (free(x, z, w, d, ry, 2.5)) put(low, x, z, ry);
     }
   }
   // Arka sıralar ve uzak bloklar (dışarıda yüksek).
@@ -215,27 +218,15 @@ function buildings(track: Track, root: THREE.Group, ctx: DecorCtx) {
     const x = b.minX - 120 + r() * (b.maxX - b.minX + 240);
     const z = b.minZ - 120 + r() * (b.maxZ - b.minZ + 240);
     const nr = track.nearest(x, z);
-    if (nr.dist < 28 || blocksView(track, nr)) continue;
+    if (nr.dist < 28 || blocksView(track, nr) || inHub(x, z)) continue;
     const inside = x > b.minX + 20 && x < b.maxX - 20 && z > b.minZ + 20 && z < b.maxZ - 20;
     if (inside && parkAt(x, z)) continue;
-    const t = inside ? (r() < 0.6 ? 1 : 2) : nr.dist > 60 ? (r() < 0.5 ? 4 : 3) : r() < 0.5 ? 3 : 2;
-    const [w, , d] = TYPES[t];
+    let t = inside ? (r() < 0.6 ? 1 : 2) : nr.dist > 60 ? (r() < 0.5 ? 4 : 3) : r() < 0.5 ? 3 : 2;
     // Izgaraya hizalı (sokak düzeni).
     const ry = r() < 0.5 ? 0 : Math.PI / 2;
+    if (TYPES[t][1] > 9 && !canBeTall(t, x, z, ry)) t = 1;
+    const [w, , d] = TYPES[t];
     if (free(x, z, w, d, ry, 6)) put(t, x, z, ry);
-  }
-  // Ara sokak: iki yanında alçak dükkânlar (dar geçişi okutur; kamera üstünden görür).
-  for (const br of track.branches) {
-    const p = br.path;
-    for (let s = br.uA + 6; s < br.uB - 6; s += 9) {
-      const q = p.at(s);
-      for (const side of [-1, 1]) {
-        const dist = p.wallD + 0.6 + TYPES[0][2] / 2;
-        const x = q.x - q.tz * dist * side, z = q.z + q.tx * dist * side;
-        const ry = -Math.atan2(q.tz, q.tx);
-        if (free(x, z, TYPES[0][0], TYPES[0][2], ry, 1)) put(0, x, z, ry);
-      }
-    }
   }
   const mat = toon({ map: windowTex(), vertexColors: true });
   TYPES.forEach(([w, h, d], t) => {
@@ -266,7 +257,8 @@ function streetProps(track: Track, root: THREE.Group, ctx: DecorCtx) {
     const sg = k++ % 2 ? 1 : -1;
     const d = sg * (track.wallD + 1.4);
     const x = p.x - p.tz * d, z = p.z + p.tx * d;
-    if (inChannel(track, x, z, 2) || !track.clearOfBranches(x, z, 1) || track.openSide[track.idx(s)] === sg) continue;
+    // Komşu kolun yoluna/omzuna direk gelmesin.
+    if (inChannel(track, x, z, 8) || track.nearest(x, z).dist < track.wallD + 1) continue;
     // Kol yola uzansın: yerel -x yola bakar.
     lamps.push({ x, z, y: ctx.groundAt(x, z), s: 1, ry: -Math.atan2(p.tz, p.tx) + (sg > 0 ? -Math.PI / 2 : Math.PI / 2) });
   }
@@ -274,7 +266,7 @@ function streetProps(track: Track, root: THREE.Group, ctx: DecorCtx) {
   lm.castShadow = true;
   root.add(lowKeep(lm, 0.6));
   // Parklarda ve kaldırım ağaçları (rüzgârda hafif).
-  const trees = scatter(track, r, 260, track.wallD + 4, 160, (x, z, nr) => !blocksView(track, nr) && !streetAt(x, z) && (parkAt(x, z) || nr.dist < 16));
+  const trees = scatter(track, r, 260, track.wallD + 4, 160, (x, z, nr) => !blocksView(track, nr) && !streetAt(x, z) && !inChannel(track, x, z, 8) && (parkAt(x, z) || nr.dist < 16));
   for (const t of trees) {
     t.s = 0.7 + r() * 0.4;
     t.ry = r() * 6.3;

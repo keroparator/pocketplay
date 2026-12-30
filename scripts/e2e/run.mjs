@@ -71,7 +71,7 @@ try {
   if (only.has('race')) {
     for (const t of tracks) for (const n of cars) await runRace(browser, server.base, { cars: n, track: t });
     await runZones(browser, server.base, tracks[0]);
-    await runMech(browser, server.base, 'forest');
+    await runMech(browser, server.base, 'city'); // en uzun düzlük şehirde
     await runDrift(browser, server.base);
   }
   if (only.has('rules')) await runWaterRules(browser, server.base);

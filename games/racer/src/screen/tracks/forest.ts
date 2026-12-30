@@ -1,11 +1,9 @@
-// Kozalak Korusu: sık çam ormanı. Uzun giriş düzlüğü (rüzgâr tüneli), çamurlu viraj içleri ve dışları
-// (yolun bir yanı çamur, öbür yanı temiz; botlar temiz yandan geçer), kütük rampası, batı derenin
-// atlaması, şikan, ikinci dereyi köprüyle geçen U dolanması ve onu kesen orman patikası.
-// U'nun virajları yumuşak (eğrilik ≤ ~0,04): keskin S'lerde botlar uzun drift edip sürünüyordu.
-// Dere tek kanal gibi görünsün diye köprünün ve patika boşluğunun kanalları aynı çizgide ve aynı
-// genişlikte (köprü boyu = boşluk boyu + 9); köprü suyu boşluk suyundan biraz yüksek (üst üste binmesin).
+// Kozalak Korusu: sık çam ormanı. Dar (14 m), bol virajlı hat; bütün virajlar ARC_R (path.ts) yarıçaplı.
+// Uzun düzlükte dere atlaması (hemen ardından 180° viraj: rampa düzlüğün başında), ikinci 150°'lik virajın
+// iç (sağ) yarısında çamur. Kestirme ve köprü yok. Yol dereye doğru ~3 m yumuşakça iner, sonra geri çıkar.
 import * as THREE from 'three';
 import type { DecorCtx, Track, TrackDef } from '../track';
+import { layPath, type Part } from './path';
 import { blocksView, bushGeo, inChannel, instanced, merge, pineGeo, rockGeo, roundTreeGeo, scatter, tint, type Placement } from '../props';
 import { FOREST } from '../env/biomes';
 import { lowKeep } from '../env/decor';
@@ -21,80 +19,48 @@ const rock = new THREE.Color(G.rock);
 const mud = new THREE.Color(G.low);
 const dirt = new THREE.Color(G.edge);
 
-/** Dere atlaması (patika) ve köprü (ana yol) aynı dereyi geçer. */
-const CREEK_GAP = 13;
+/** Başlangıçtan itibaren parçalar (indeksleri `start` ile özellik konumu olur). */
+const PATH: Part[] = [
+  59.37, // 0 giriş düzlüğü
+  [90],
+  10.35,
+  [90],
+  6.42,
+  [-120],
+  6,
+  [150],
+  34, // 8
+  [-90],
+  11.24,
+  [150], // 11 çamurlu viraj
+  34, // 12
+  [-60],
+  62.93, // 14 dere atlaması
+  [180],
+  6,
+  [-60],
+  34,
+  [90],
+  6,
+  [-60],
+  34.09, // başlangıca dönüş
+];
+
+/** Yol dereden önce bu kadar alçalır (m). */
+const DIP = 3;
+// İniş s = 250..430, dip (atlama ve 180° viraj) düz, çıkış 560'tan turun sonuna; iki uçta eğim sıfır.
+const { points, start } = layPath(PATH, (s, L) => -DIP * smoothstep(250, 430, s) * (1 - smoothstep(560, L - 10, s)));
 
 export const forest: TrackDef = {
-  info: { id: 'forest', title: 'Kozalak Korusu', sub: 'Çamurlu yol, dere atlayan patika' },
-  halfWidth: 7.5,
-  points: [
-    [0, 0, 0], // 0 başlangıç, giriş düzlüğü (doğu)
-    [90, 0, 0],
-    [170, 0, 0],
-    [205, 0, 0], // 3 sağ viraj (güney), içi çamur
-    [227, 8, 0.3],
-    [235, 30, 0.6],
-    [235, 80, 1.5], // 6 kütük rampası
-    [228, 100, 2], // 7 sol-sağ kıvrım
-    [218, 120, 2.5],
-    [218, 145, 3],
-    [215, 170, 3], // 10 sağ viraj (batı), dışı çamur
-    [200, 187, 2.6],
-    [175, 192, 2.2],
-    [125, 192, 1.6], // 13 ana yol sola kıvrılıp dereye iner; patika düz gider
-    [106, 202, 1.2],
-    [90, 215, 0.7],
-    [74, 219, 0.4], // 16 köprü (dip düzlüğü)
-    [55, 219, 0.4],
-    [40, 215, 0.6],
-    [24, 202, 0.9],
-    [5, 192, 1], // 20 yollar birleşir
-    [-18, 190, 1],
-    [-45, 190, 1],
-    [-66, 182, 1], // 23 sağ viraj (kuzey)
-    [-72, 160, 1.2],
-    [-72, 118, 1.8], // 25 dere atlaması
-    [-56, 95, 2], // 26 şikan, çamur
-    [-56, 72, 1.6],
-    [-72, 50, 1.2],
-    [-72, 30, 1], // 29 sağ viraj (doğu)
-    [-65, 8, 0.5],
-    [-46, 0, 0],
-  ],
+  info: { id: 'forest', title: 'Kozalak Korusu', sub: 'Dar virajlar, dere atlaması, çamur' },
+  halfWidth: 7,
+  points,
   features: [
-    { kind: 'items', at: 1, off: -30 },
-    { kind: 'mud', at: 4, off: -14, len: 30, d: 4.7, w: 9.4 },
-    { kind: 'ramp', at: 6, off: -22, len: 11, h: 1.9 },
-    { kind: 'items', at: 9, off: -10 },
-    { kind: 'mud', at: 10, off: -4, len: 30, d: -6.6, w: 5.6 },
-    { kind: 'bridge', at: 16, off: 9 - (CREEK_GAP + 9) / 2, len: CREEK_GAP + 9 },
-    { kind: 'items', at: 22, off: 0 },
-    { kind: 'gap', at: 25, off: -22, len: 9, h: 1.8, water: true },
-    { kind: 'items', at: 25, off: 6 },
-    { kind: 'mud', at: 26, off: -4, len: 26, d: 4.7, w: 9.4 },
-  ],
-  // Orman patikası: ana yol sola kıvrılıp dereyi köprüden geçerken patika sağdan düz gider, dereyi
-  // rampayla atlar (en az ~18 m/s gerekir; yavaş gelen ya da rampadan önceki çamura giren dereye düşer),
-  // inişten hemen sonra dar bir S ile ana yola döner. Dar (ana yolun %40'ı). Kazanç (13 Aralık 2026,
-  // fprobe): ideal hız profiliyle ~0,6 sn; 8 botta bölüm ortalaması ana yol 7,1, patika 6,6 sn.
-  shortcuts: [
-    {
-      from: { at: 13, off: 2, d: 4.5 },
-      to: { at: 20, off: 2, d: 4.5 },
-      via: [
-        [100, 187.5, 1.15],
-        [65, 187.5, 1.15],
-        [52, 187.3, 1.15],
-        [37, 183.5, 1.1],
-        [20, 188, 1],
-      ],
-      halfWidth: 3,
-      features: [
-        // Rampadan önce sol yarıda çamur: içinden geçen hızını kaybeder, dereyi atlayamaz.
-        { kind: 'mud', at: 3, off: -34, len: 14, d: -2.7, w: 4.2 },
-        { kind: 'gap', at: 3, off: -CREEK_GAP / 2, len: CREEK_GAP, water: true },
-      ],
-    },
+    { kind: 'items', at: start[0], off: 23.75 },
+    { kind: 'items', at: start[8], off: 17 },
+    { kind: 'mud', at: start[11], off: 14, len: 30, d: 4.4, w: 8.8 },
+    { kind: 'items', at: start[12], off: 17 },
+    { kind: 'gap', at: start[14], off: 19, len: 9, h: 1.8, water: true, ext: 45 }, // 70 m sonraki yol kolunun altını oyuyor
   ],
   env: FOREST,
 
@@ -129,23 +95,8 @@ function trees(track: Track, root: THREE.Group) {
   // Uzak orman (gölge atmaz; düşükte yarısı).
   const far = scatter(track, r, 1400, 22, 230, (x, z, nr) => !blocksView(track, nr) && !inChannel(track, x, z));
   // Ağaç tüneli: pistin hemen kenarı, virajın içi hariç (gölge atar).
-  const tunnel = scatter(track, r, 320, track.wallD + 2.5, track.wallD + 9, (x, z, nr) => !inChannel(track, x, z, 10) && !blocksView(track, nr));
-  // Patika: iki yanı sık, alçak çam (dar geçişi okutur; kamera üstten görür).
-  const path: Placement[] = [];
-  for (const br of track.branches) {
-    const p = br.path;
-    for (let s = br.uA + 3; s < br.uB - 3; s += 3.2 + r() * 1.5) {
-      const q = p.at(s);
-      if (inChannel(track, q.x, q.z, 1)) continue;
-      for (const side of [-1, 1]) {
-        const dist = p.wallD + 1.6 + r() * 2.5;
-        const x = q.x - q.tz * dist * side, z = q.z + q.tx * dist * side;
-        if (track.nearest(x, z).dist < track.wallD + 1.5) continue;
-        path.push({ x, z, y: track.terrainH(x, z), s: 0.55 + r() * 0.25 });
-      }
-    }
-  }
-  for (const t of [...far, ...tunnel, ...path]) {
+  const tunnel = scatter(track, r, 320, track.wallD + 2.5, track.wallD + 9, (x, z) => !inChannel(track, x, z, 10) && !blocksAnyView(track, x, z));
+  for (const t of [...far, ...tunnel]) {
     t.s = t.s === 1 ? 0.8 + r() * 0.7 : t.s;
     t.sy = 0.85 + r() * 0.5;
     t.ry = r() * 6.3;
@@ -155,10 +106,19 @@ function trees(track: Track, root: THREE.Group) {
   const windy = toonVC('vc', 'tree');
   root.add(lowKeep(instanced(pineGeo(), far, windy), 0.5));
   root.add(lowKeep(instanced(roundTreeGeo(), round, windy), 0.5));
-  // Patika ağaçları önde: düşük kalitede `lowKeep` baştakileri bırakır, patika okunur kalsın.
-  const near = instanced(pineGeo(), [...path, ...tunnel], windy);
+  const near = instanced(pineGeo(), tunnel, windy);
   near.castShadow = true;
   root.add(lowKeep(near, 0.6));
+}
+
+/** Hattın kolları yakın: yalnız en yakın kola değil, yakındaki her kola göre virajın içi sayılır mı? */
+function blocksAnyView(track: Track, x: number, z: number) {
+  for (let s = 0; s < track.L; s += 4) {
+    const p = track.at(s);
+    const dist = Math.hypot(x - p.x, z - p.z);
+    if (dist < 30 && blocksView(track, { s, d: (z - p.z) * p.tx - (x - p.x) * p.tz, dist })) return true;
+  }
+  return false;
 }
 
 // ------------------------------------------------------------------ yer süsleri
@@ -209,6 +169,7 @@ function groundProps(track: Track, root: THREE.Group, ctx: DecorCtx) {
   const along = (path: Track, s: number, d: number, s0: number) => {
     const p = path.at(s);
     const x = p.x - p.tz * d, z = p.z + p.tx * d;
+    if (path.nearest(x, z).dist < path.wallD + 1.5) return; // komşu kola taşmasın
     logs.push({ x, z, y: ctx.groundAt(x, z) - 0.15, s: s0, ry: -Math.atan2(p.tz, p.tx) + Math.PI / 2 + (r() - 0.5) * 0.3 });
   };
   for (const rp of track.ramps) for (const sg of [-1, 1]) along(track, rp.s1 - 1, sg * (track.wallD + 2.4), 0.9);
@@ -222,32 +183,6 @@ function groundProps(track: Track, root: THREE.Group, ctx: DecorCtx) {
   const lm = instanced(logGeo(5), logs);
   lm.castShadow = true;
   root.add(lowKeep(lm, 0.6));
-  // Patika girişi: kütük kemer (ana yoldan okunur: "buradan da gidilir").
-  for (const br of track.branches) {
-    const p = br.path;
-    const w = p.wallD + 0.4;
-    // Ağızdan sonra, iki direği de ana yolun bariyeri dışında kalan ilk nokta.
-    let u = br.uA + 4;
-    const clear = (u: number) => {
-      const q = p.at(u);
-      return [-1, 1].every((sg) => track.nearest(q.x - q.tz * w * sg, q.z + q.tx * w * sg).dist > track.wallD + 1);
-    };
-    while (u < br.uB - 20 && !clear(u)) u += 1;
-    const q = p.at(u);
-    const post = new THREE.CylinderGeometry(0.35, 0.42, 5.2, 7);
-    const beam = new THREE.CylinderGeometry(0.38, 0.38, w * 2 + 1.4, 7).rotateX(Math.PI / 2).translate(0, 5.0, 0);
-    const parts = [
-      tint(post.clone().translate(0, 2.6, w), '#6e4a2c'),
-      tint(post.clone().translate(0, 2.6, -w), '#6e4a2c'),
-      tint(beam, '#7d5634'),
-      tint(new THREE.ConeGeometry(0.9, 1.4, 6).translate(0, 6.1, 0), '#3a8a44'),
-    ];
-    const arch = new THREE.Mesh(merge(parts), toonVC('vc'));
-    arch.position.set(q.x, ctx.groundAt(q.x, q.z) - 0.1, q.z);
-    arch.rotation.y = -Math.atan2(q.tz, q.tx);
-    arch.castShadow = true;
-    root.add(arch);
-  }
   // Dere kenarı taşları.
   const creekRocks: Placement[] = [];
   for (const c of track.channels) {
@@ -256,7 +191,7 @@ function groundProps(track: Track, root: THREE.Group, ctx: DecorCtx) {
       const across = (r() < 0.5 ? -1 : 1) * (c.halfW + r() * 3);
       const x = c.x + c.tx * across - c.tz * al;
       const z = c.z + c.tz * across + c.tx * al;
-      if (track.nearest(x, z).dist < track.wallD + 2 || !track.clearOfBranches(x, z, 1.5)) continue;
+      if (track.nearest(x, z).dist < track.wallD + 2) continue;
       creekRocks.push({ x, z, y: track.terrainH(x, z) + 0.2, s: 0.6 + r() * 1.3, ry: r() * 6 });
     }
   }

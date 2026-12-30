@@ -19,8 +19,9 @@ import type { Biome } from './env/biome';
 export type Feature =
   /** Atlama rampası: `len` boyunca yükselir, sonunda ani düşüş (dudak). */
   | { kind: 'ramp'; at: number; off?: number; len?: number; h?: number }
-  /** Boşluk (dere/yarık): önünde rampa vardır; yeterli hızla atlanmazsa düşülür. */
-  | { kind: 'gap'; at: number; off?: number; len?: number; h?: number; water?: boolean }
+  /** Boşluk (dere/yarık): önünde rampa vardır; yeterli hızla atlanmazsa düşülür. `ext`: kanalın yolun
+   *  iki yanına uzunluğu (m, varsayılan 70); yakında başka yol kolu varsa kısaltılır. */
+  | { kind: 'gap'; at: number; off?: number; len?: number; h?: number; water?: boolean; ext?: number }
   /** Köprü: yol devam eder, altından dere geçer (görsel). */
   | { kind: 'bridge'; at: number; off?: number; len?: number }
   /**
@@ -287,7 +288,7 @@ export class Track {
         this.gaps.push({ s0: s, s1: s + len, rampS: s - rampLen });
         for (let m = 0; m < len; m += this.ds * 0.5) this.flags[this.idx(s + m)] |= F_GAP;
         const c = this.at(s + len / 2);
-        this.channels.push({ x: c.x, z: c.z, tx: c.tx, tz: c.tz, halfW: len / 2 + 1.5, bottom: c.base - (f.water ? 7 : 11), ext: 70, water: !!f.water });
+        this.channels.push({ x: c.x, z: c.z, tx: c.tx, tz: c.tz, halfW: len / 2 + 1.5, bottom: c.base - (f.water ? 7 : 11), ext: f.ext ?? 70, water: !!f.water });
       } else if (f.kind === 'bridge') {
         const len = f.len ?? 24;
         this.bridges.push({ s0: s, s1: s + len });

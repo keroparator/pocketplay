@@ -133,6 +133,7 @@ function loadTrack(i: number) {
   scene.fog = new THREE.Fog(env.fog, env.fogNear, env.fogFar);
   scene.background = new THREE.Color(env.fog);
   camera.setWorld(L.world);
+  podium.prepare(env, renderer);
   hud.setMinimap(L.mini.d);
 }
 

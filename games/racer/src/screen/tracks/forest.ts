@@ -294,7 +294,7 @@ function roofGeo(w: number, h: number, d: number, y: number, c: string) {
 }
 
 /** Su değirmeni (yerel +z dereye bakar; y = 0 kıyı). `bed` dere tabanı, `water` su yüzeyi. */
-function millGeo(bed: number, water: number) {
+export function millGeo(bed: number, water: number) {
   const parts = [
     box(9, 0.8 - bed, 7, 0, (0.8 + bed) / 2, 0, '#a59e90'),
     box(9.4, 0.5, 7.4, 0, 0.75, 0, '#c4bdad'),
@@ -331,7 +331,7 @@ function stumpGeo() {
 }
 
 /** Üçlü tomruk istifi (3-2-1), x boyunca 5 m. */
-function stackGeo() {
+export function stackGeo() {
   const parts: THREE.BufferGeometry[] = [];
   for (const [y, z] of [[0, -1.05], [0, 0], [0, 1.05], [0.9, -0.52], [0.9, 0.52], [1.8, 0]]) parts.push(logGeo(5).translate(0, y, z));
   for (const x of [-1.8, 1.8]) for (const z of [-1.75, 1.75]) parts.push(box(0.3, 1.5, 0.3, x, 0.75, z, '#4d2f1c'));
@@ -350,7 +350,7 @@ function hutGeo() {
   return merge(parts);
 }
 
-function tentGeo(c: string) {
+export function tentGeo(c: string) {
   /** Uçtaki üçgen yüz: yarı genişlik, tepe, x. */
   const gable = (w: number, h: number, x: number, col: string) => {
     const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, 0, w), new THREE.Vector3(x, 0, -w), new THREE.Vector3(x, h, 0)]);
@@ -360,7 +360,7 @@ function tentGeo(c: string) {
   return merge([roofGeo(3.8, 2.5, 3.6, 0, c), gable(1.6, 2.2, 1.91, '#f6ecc8'), gable(0.8, 1.6, 1.93, '#3a2c22'), box(4.3, 0.14, 0.14, 0, 2.52, 0, '#4d2f1c')]);
 }
 
-function fireGeo() {
+export function fireGeo() {
   const parts = [
     tint(new THREE.ConeGeometry(0.65, 1.5, 6).translate(0, 0.75, 0), '#f07a24'),
     tint(new THREE.ConeGeometry(0.35, 1.1, 5).translate(0.25, 0.75, 0.2), '#ffd24a'),
@@ -413,7 +413,7 @@ function scenes(track: Track, root: THREE.Group) {
 // ------------------------------------------------------------------ yer süsleri
 
 /** Yatık kütük (x ekseni boyunca, 1 m çap, `len` m), kesik uçlar açık. */
-function logGeo(len: number) {
+export function logGeo(len: number) {
   const bark = new THREE.CylinderGeometry(0.5, 0.55, len, 7).rotateZ(Math.PI / 2).translate(0, 0.5, 0);
   const capA = new THREE.CircleGeometry(0.48, 7).rotateY(Math.PI / 2).translate(len / 2 + 0.01, 0.5, 0);
   const capB = new THREE.CircleGeometry(0.48, 7).rotateY(-Math.PI / 2).translate(-len / 2 - 0.01, 0.5, 0);

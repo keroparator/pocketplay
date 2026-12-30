@@ -189,7 +189,7 @@ export const snow: TrackDef = {
 // ------------------------------------------------------------------ karlı köknar
 
 /** Üç kat koni; her katın üstünde biraz küçük beyaz kar şapkası. Alt kapaklar yok (yukarıdan görünmez): 94 üçgen. */
-function snowPineGeo() {
+export function snowPineGeo() {
   const parts = [tint(new THREE.CylinderGeometry(0.3, 0.42, 2.2, 5, 1, true).translate(0, 1.1, 0), '#6a4a32')];
   const tiers: [r: number, h: number, y: number, c: string][] = [
     [2.6, 4.2, 4.0, '#24563f'],
@@ -289,7 +289,7 @@ const WOOD_DARK = '#4a2e1f';
 // ------------------------------------------------------------------ dağ köyü
 
 /** Ahşap kulübe: beşgen gövde, koyu saçaklı karlı çatı, sarı pencereler, baca. Kapı +z yüzünde. */
-function cabinGeo(wall: string) {
+export function cabinGeo(wall: string) {
   const W = 3, H = 3, RISE = 2.4, L = 3.4; // yarı genişlik, duvar, çatı, yarı boy
   const shape = new THREE.Shape([[-W, 0], [W, 0], [W, H], [0, H + RISE], [-W, H]].map(([x, y]) => new THREE.Vector2(x, y)));
   const parts: Geo[] = [tint(new THREE.ExtrudeGeometry(shape, { depth: L * 2, bevelEnabled: false }).translate(0, 0, -L), wall)];
@@ -311,7 +311,7 @@ function cabinGeo(wall: string) {
 }
 
 /** Meydan çamı: büyük, süslü, tepesinde yıldız (~7 m). */
-function xmasTree() {
+export function xmasTree() {
   const parts: Geo[] = [cyl(1.5, 1.7, 0.7, 8, '#8d8f98'), cyl(0.3, 0.4, 1.4, 6, '#6a4a32', 0, 0.5)];
   const tiers = [[2.4, 2.6, 1.5], [1.9, 2.3, 3], [1.3, 2, 4.5]];
   const balls = ['#e0352f', '#ffc21f', '#2f8fe0'];
@@ -327,7 +327,7 @@ function xmasTree() {
 }
 
 /** Kardan adam (~2,8 m), +z'ye bakar. */
-function snowman() {
+export function snowman() {
   return [
     ball(0.95, SNOWCAP, 0, 0.8, 0, 1), ball(0.68, SNOWCAP, 0, 1.95, 0, 1), ball(0.46, SNOWCAP, 0, 2.8, 0, 1),
     cyl(0.56, 0.56, 0.26, 8, '#d8342c', 0, 2.37),
@@ -339,7 +339,7 @@ function snowman() {
 }
 
 /** Odun istifi. */
-function woodPile() {
+export function woodPile() {
   const parts: Geo[] = [];
   for (let j = 0; j < 3; j++)
     for (let i = 0; i < 5 - j; i++) parts.push(tint(new THREE.CylinderGeometry(0.34, 0.34, 2, 6).rotateX(Math.PI / 2).translate((i - (4 - j) / 2) * 0.68, 0.32 + j * 0.58, 0), i % 2 ? '#a8743f' : '#8a5a30'));

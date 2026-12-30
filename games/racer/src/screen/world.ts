@@ -176,7 +176,7 @@ function dashTex() {
   }, true);
 }
 
-function bannerTex() {
+export function bannerTex() {
   return canvasTex(512, 96, (g) => {
     g.fillStyle = '#1c1c20';
     g.fillRect(0, 0, 512, 96);

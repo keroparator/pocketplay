@@ -309,7 +309,7 @@ interface Kit {
 /** Zemin (düz şehir: yol tabanı 0). */
 const Y = -0.9;
 
-const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: string) =>
+export const box = (w: number, h: number, d: number, x: number, y: number, z: number, c: string) =>
   tint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
 
 /** Noktanın r yarıçapı yolun omzundan en az 1,5 m uzakta mı? */
@@ -340,7 +340,7 @@ const disc = (ctx: DecorCtx, r: number, x: number, z: number, lift: number, c: s
 // ------------------------------------------------------------------ liman
 
 /** 6 m'lik konteyner: gövde + oluk çıtaları (renk örnekten). */
-function crateGeo() {
+export function crateGeo() {
   const parts = [box(6, 2.6, 2.5, 0, 1.3, 0, '#e8e8e8')];
   const rib = () => new THREE.PlaneGeometry(0.35, 2.25);
   for (const x of [-2.2, -0.75, 0.75, 2.2])
@@ -348,10 +348,10 @@ function crateGeo() {
   return merge(parts);
 }
 
-const CRATE_COLORS = [0xd4533f, 0x2f6fb5, 0x2a9d8f, 0xe58a2b, 0x7a9a45, 0xe9e4da, 0x8c4a78].map((c) => new THREE.Color(c));
+export const CRATE_COLORS = [0xd4533f, 0x2f6fb5, 0x2a9d8f, 0xe58a2b, 0x7a9a45, 0xe9e4da, 0x8c4a78].map((c) => new THREE.Color(c));
 
 /** Rıhtım vinci: deniz +z'de; ayaklar yerel z = 0..8, bom denize uzanır. */
-function craneGeo() {
+export function craneGeo() {
   const c = '#f2a01e', dark = '#3a3d44';
   const parts: THREE.BufferGeometry[] = [];
   for (const x of [-5, 5])
@@ -371,7 +371,7 @@ function craneGeo() {
   return merge(parts);
 }
 
-function shipGeo() {
+export function shipGeo() {
   const L = 38, W = 8;
   const hull = (scale: number, y0: number, h: number, c: string) => {
     const s = new THREE.Shape();

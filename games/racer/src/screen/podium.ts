@@ -1,6 +1,6 @@
 // Kürsü (plan #5): ilk üç araç 3B kürsüde, kamera etraflarında döner, konfeti; altta herkesin
 // sırası ve süresi. Kendi küçük sahnesi var (pistten bağımsız): ağaç/arazi kamerayı kesmez,
-// TV'de hafif kalır ve Paket 6 kupa sonunda aynen kullanılır:
+// TV'de hafif kalır ve Paket 6 kupa sonunda aynen kullanılır. Arka plan podium-scene.ts'te.
 //
 //   podium.show(entries, { title: 'Kupa', env, foot })   // entries sıralı ya da place'li
 //   podium.setFoot(html)                                 // alt satır (yönetici ipucu, kalan süre)
@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { carModel } from './car';
 import { events, type PodiumEntry } from './events';
 import { esc } from './hud';
+import { backdrop, groundShadow, tickBackdrop } from './podium-scene';
 import type { Env } from './track';
 import { FOREST } from './env/biomes';
 import { skyDome } from './env/sky';
@@ -63,6 +64,7 @@ export class Podium {
   private sun: THREE.DirectionalLight;
   private ground: THREE.Mesh;
   private sky: THREE.Mesh | null = null;
+  private scenery: THREE.Group | null = null;
   private confetti: Confetti;
   private v = new THREE.Vector3();
 
@@ -75,12 +77,13 @@ export class Podium {
     this.hemi = new THREE.HemisphereLight();
     this.sun = new THREE.DirectionalLight();
     s.add(this.hemi, this.sun);
+    s.fog = new THREE.Fog(0, 42, 180);
     this.ground = new THREE.Mesh(new THREE.CircleGeometry(400, 48).rotateX(-Math.PI / 2), toon());
     s.add(this.ground);
     // Sahne: koyu antrasit disk, kenarında ince mercan halka.
     const stage = new THREE.Mesh(new THREE.CylinderGeometry(STAGE_R, STAGE_R + 0.4, 0.4, 56).translate(0, 0.2, 0), toon({ color: 0x2c2c33 }));
     const ring = new THREE.Mesh(new THREE.RingGeometry(STAGE_R - 0.45, STAGE_R - 0.15, 56).rotateX(-Math.PI / 2).translate(0, 0.41, 0), new THREE.MeshBasicMaterial({ color: ACCENT }));
-    s.add(stage, ring, this.blocks);
+    s.add(groundShadow(), stage, ring, this.blocks);
     this.confetti = new Confetti(CONFETTI);
     s.add(this.confetti.mesh);
   }
@@ -88,6 +91,11 @@ export class Podium {
   resize(aspect: number) {
     this.cam.aspect = aspect;
     this.cam.updateProjectionMatrix();
+  }
+
+  /** Pist yüklenirken (görünmeyen anda): arka planı kur, gölgelendiricilerini derle; açılışta takılmasın. */
+  prepare(env: Env, renderer: THREE.WebGLRenderer) {
+    renderer.compile(backdrop(env).root, this.cam, this.scene);
   }
 
   /** Kürsüyü aç. entries: herkes (sıralı ya da place alanına göre sıralanır). */
@@ -98,7 +106,7 @@ export class Podium {
     this.t = 0;
     const env = { ...NEUTRAL, ...opt.env };
     this.scene.background = new THREE.Color(env.fog);
-    this.scene.fog = new THREE.Fog(env.fog, 60, 260);
+    this.scene.fog = new THREE.Fog(env.fog, 42, 180);
     if (this.sky) {
       this.scene.remove(this.sky);
       this.sky.geometry.dispose();
@@ -112,7 +120,10 @@ export class Podium {
     this.sun.color.setHex(env.sun);
     this.sun.intensity = env.sunIntensity;
     this.sun.position.set(...env.sunDir).multiplyScalar(50);
-    (this.ground.material as THREE.MeshToonMaterial).color.setHex(env.shoulder);
+    const back = backdrop(opt.env);
+    if (this.scenery) this.scene.remove(this.scenery);
+    this.scene.add((this.scenery = back.root));
+    (this.ground.material as THREE.MeshToonMaterial).color.setHex(back.ground);
 
     // Basamaklar ve araçlar (her açılışta yeniden: renkler değişir).
     this.clearBlocks();
@@ -211,6 +222,7 @@ export class Podium {
       c.root.visible = t >= DROP_AT[i];
     });
     this.confetti.update(dt, t);
+    tickBackdrop(t);
 
     // İsim etiketleri araçların üstünde. Uzun isimler birbirine binmesin: yandakiler ortayı geçmez
     // (dışa kayar), birincinin etiketi yandakine değiyorsa onun üstüne çıkar.

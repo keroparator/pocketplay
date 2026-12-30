@@ -10,7 +10,7 @@ import { build, launch, ROOT, startServer, waitFor } from './e2e/lib.mjs';
 const OUT = join(ROOT, 'games/racer/src/screen/cards');
 const MAX_BYTES = 350 * 1024;
 /** Pist → yarışta art arda ilerletilen süreler (sn); görüntü sonuncusundan sonra alınır. */
-const FRAMES = { city: [9], forest: [9, 13, 15], snow: [9] };
+const FRAMES = { city: [9], forest: [9, 13, 15], snow: [9, 4.3] };
 
 const i = process.argv.indexOf('--port');
 const port = i >= 0 ? Number(process.argv[i + 1]) : Number(process.env.PP_E2E_PORT ?? 8790);

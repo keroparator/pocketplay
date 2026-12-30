@@ -134,6 +134,10 @@ export interface Sample {
 /** Shoulder: yol kenarından bariyere kadar olan şerit. */
 export const SHOULDER = 1.8;
 const PIT = -60;
+/** Kanal yarı genişliği: yoldan uzaklaştıkça (along, m) daralır, dere ucu yumuşak biter. */
+export function channelHalfW(c: Channel, along: number) {
+  return c.halfW * (1 - 0.85 * smoothstep(16, c.ext * 0.75, along));
+}
 /** Kestirmenin ana pistle üst üste başladığı/bittiği giriş-çıkış payı (m). */
 const LEAD = 10;
 
@@ -493,8 +497,9 @@ export class Track {
       const dx = x - c.x, dz = z - c.z;
       const across = Math.abs(dx * c.tx + dz * c.tz);
       const along = Math.abs(-dx * c.tz + dz * c.tx);
-      if (across > c.halfW + 8 || along > c.ext) continue;
-      const f = smoothstep(c.halfW + 8, c.halfW, across) * (1 - smoothstep(c.ext * 0.6, c.ext, along));
+      const w = channelHalfW(c, along);
+      if (across > w + 8 || along > c.ext) continue;
+      const f = smoothstep(w + 8, w, across) * (1 - smoothstep(c.ext * 0.6, c.ext, along));
       h = h + (c.bottom - h) * f;
     }
     return h;

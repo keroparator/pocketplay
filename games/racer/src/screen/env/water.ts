@@ -3,7 +3,7 @@
 // derin/sığ renk geçişi, akış yönünde kayan parıltı çizgileri, ufka doğru gökyüzü rengine fresnel.
 import * as THREE from 'three';
 import type { Biome } from './biome';
-import type { Channel } from '../track';
+import { channelHalfW, type Channel } from '../track';
 
 const NOISE = `
   float wHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -76,7 +76,9 @@ export function waterMesh(c: Channel, mat: THREE.Material, groundAt: (x: number,
   // Kanal teğete diktir: genişlik pist teğeti yönünde (tx, tz), uzunluk ona dik.
   for (let j = 0; j <= nz; j++)
     for (let i = 0; i <= nx; i++) {
-      const a = (i / nx - 0.5) * W, l = (j / nz - 0.5) * Lh;
+      const l = (j / nz - 0.5) * Lh;
+      // Izgara da kanalla birlikte daralır (kıyı yine arazinin altında kalır).
+      const a = (i / nx - 0.5) * W * ((channelHalfW(c, Math.abs(l)) + 8) / (c.halfW + 8));
       const x = c.x + c.tx * a - c.tz * l, z = c.z + c.tz * a + c.tx * l;
       pos.push(x, y, z);
       uv.push(i / nx, (j / nz) * Lh / 6);
@@ -102,7 +104,7 @@ export function waterLevelAt(channels: { c: Channel; y: number }[], x: number, z
     const dx = x - c.x, dz = z - c.z;
     const across = Math.abs(dx * c.tx + dz * c.tz);
     const along = Math.abs(-dx * c.tz + dz * c.tx);
-    if (across < c.halfW + 3 && along < c.ext * 0.75) return y;
+    if (across < channelHalfW(c, along) + 3 && along < c.ext * 0.75) return y;
   }
   return null;
 }
